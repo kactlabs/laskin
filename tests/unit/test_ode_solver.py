@@ -289,6 +289,7 @@ def test_result_is_immutable() -> None:
     assert isinstance(res, ODEResult)
     with pytest.raises(dataclasses.FrozenInstanceError):
         res.t = 5.0  # type: ignore[misc]
+    assert isinstance(res.y, np.ndarray)
     with pytest.raises(ValueError):
         res.y[0] = 3.0
     with pytest.raises((AttributeError, TypeError)):  # TypeError: frozen+slots on Python 3.12
