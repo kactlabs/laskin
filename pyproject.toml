@@ -1,0 +1,86 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "laskin"
+version = "0.0.2"
+description = "Flight-dynamics numerics: derivatives, linear algebra, root finding and ODE solving."
+readme = "README.md"
+requires-python = ">=3.11"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+authors = [{ name = "kactlabs" }]
+dependencies = [
+    "numpy",
+    "scipy",
+]
+
+[project.optional-dependencies]
+dev = [
+    "ruff",
+    "mypy",
+    "pytest",
+    "hypothesis",
+    "pytest-cov",
+    "scipy-stubs==1.17.1.5",
+]
+
+[project.urls]
+Homepage = "https://github.com/kactlabs/laskin"
+
+[tool.setuptools]
+package-dir = { "" = "src" }
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+laskin = ["py.typed"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "N", "C4", "SIM", "RUF"]
+
+[tool.mypy]
+strict = true
+python_version = "3.11"
+files = ["src", "tests"]
+
+# hypothesis/database.py imports sphinx.ext.autodoc when Sphinx is loaded; Sphinx 9
+# uses Python 3.12 `type` statements that do not parse under python_version 3.11.
+[[tool.mypy.overrides]]
+module = ["sphinx", "sphinx.*"]
+follow_imports = "skip"
+
+[tool.pytest.ini_options]
+minversion = "7.0"
+testpaths = ["tests"]
+pythonpath = ["src"]
+addopts = [
+    "-ra",
+    "--strict-markers",
+    "--strict-config",
+    "--cov=laskin",
+    "--cov-report=term-missing",
+]
+markers = [
+    "req(id): link a test to an acceptance criterion, e.g. @pytest.mark.req(\"4.7\")",
+]
+
+[tool.coverage.run]
+source = ["laskin"]
+branch = false
+
+[tool.coverage.report]
+fail_under = 90
+show_missing = true
+exclude_lines = [
+    "pragma: no cover",
+    "if TYPE_CHECKING:",
+    "raise NotImplementedError",
+]

@@ -1,0 +1,29 @@
+# Changelog
+
+All notable changes to this project will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+## [0.0.2] - 2027-01-01
+
+First release with functional code. It replaces the empty 0.0.1 placeholder. The API is not stable yet.
+
+### Added
+
+- Package skeleton with `src/laskin/` layout, Apache-2.0 license, and a `py.typed` marker.
+- `laskin.errors` with `LaskinError`, `DimensionError`, `ConvergenceError`, `SingularMatrixError`, `BracketError` and `StepSizeError`.
+- `laskin.diff` with the `Gradient` and `Hessian` types and the `gradient`, `hessian`, `jacobian` and `variables` functions.
+- Derivative-aware elementary functions at package level, such as `sin`, `exp`, `sqrt`, `arctan2`, `dot`, `cross` and `norm`.
+- `laskin.linalg` with `lu`, `qr`, `cholesky`, `svd`, `eigh`, `eig`, `schur`, `cond`, `expm` and `is_psd`. SciPy failures are converted to Laskin errors, and `cholesky` raises `SingularMatrixError` on a matrix that is not positive definite.
+- `laskin.linalg.solve`, `inv` and `det` for plain arrays, `Gradient` and `Hessian`. The value matrix is factorized once and reused for the derivatives.
+- Unit tests and Hypothesis property tests, with a 90% coverage gate, and a CI workflow for Linux, macOS and Windows on Python 3.11 to 3.13.
+
+### Notes
+
+- The `laskin.roots` and `laskin.ode` subpackages are empty in this release.
+
+[Unreleased]: https://github.com/kactlabs/laskin/compare/v0.0.2...HEAD
+[0.0.2]: https://github.com/kactlabs/laskin/releases/tag/v0.0.2

@@ -1,0 +1,10 @@
+build
+twine
+numpy
+scipy
+ruff
+mypy
+pytest
+hypothesis
+pytest-cov
+scipy-stubs==1.17.1.5
