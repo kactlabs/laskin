@@ -1,0 +1,491 @@
+"""Step-size control and the public explicit Runge-Kutta solvers.
+
+The step kernel lives in :mod:`laskin.ode._kernels` and the coefficients in
+:mod:`laskin.ode._tableaux`. This module adds the error norm, the step-size controller, step
+limits, non-finite handling and the immutable :class:`ODEResult`.
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+from typing import Any, Final, Literal
+
+import numpy as np
+from numpy.typing import ArrayLike, NDArray
+
+from laskin.diff import Gradient, Hessian
+from laskin.errors import ConvergenceError, DimensionError, StepSizeError
+from laskin.ode._kernels import StepOutput, rk_step
+from laskin.ode._tableaux import (
+    DORMAND_PRINCE_54,
+    DORMAND_PRINCE_853,
+    RUNGE_KUTTA_4,
+    Tableau,
+)
+
+__all__ = ["DormandPrince54", "DormandPrince853", "ODEResult", "RungeKutta4"]
+
+Vec = NDArray[np.float64]
+State = Vec | Gradient | Hessian
+Rhs = Callable[[float, Any], Any]
+
+_SAFETY: Final = 0.9
+_MIN_FACTOR: Final = 0.2
+_MAX_FACTOR: Final = 10.0
+_SPACING_FACTOR: Final = 10.0
+# A step within this relative slack of the end time is taken as the final step, so that
+# rounding in ``t + h`` does not leave a sliver of the interval for an extra step.
+_FINAL_SLACK: Final = 1.0 + 1e-12
+# Weight of the order-3 estimate in the combined DOP853 error norm (Hairer, Norsett and
+# Wanner, "Solving ODEs I", section II.5, and dop853.f).
+_DP8_E3_WEIGHT: Final = 0.01
+
+
+@dataclass(frozen=True, slots=True)
+class ODEResult:
+    """Immutable result of an ODE integration.
+
+    Attributes:
+        t: Final time.
+        y: Final state, as a read-only array, or a ``Gradient`` or ``Hessian`` with read-only
+            arrays when the initial state was one. Its derivatives are the derivatives of the
+            final state with respect to the seeded variables (initial state and parameters).
+        status: ``"finished"`` or ``"stopped_by_event"``.
+        events: Event records, in the order they occurred.
+        sol: Dense solution, or ``None`` when dense output was not requested.
+        n_steps: Number of accepted steps.
+        n_rejected: Number of rejected steps.
+        n_evaluations: Number of right-hand-side evaluations.
+    """
+
+    t: float
+    y: State
+    status: Literal["finished", "stopped_by_event"]
+    events: tuple[object, ...]
+    sol: object | None
+    n_steps: int
+    n_rejected: int
+    n_evaluations: int
+
+
+def _frozen(a: Any) -> Vec:
+    out = np.array(a, dtype=np.float64, copy=True)
+    out.flags.writeable = False
+    return out
+
+
+def _readonly(x: State) -> State:
+    """Copy of ``x`` whose arrays are read-only."""
+    if isinstance(x, Hessian):
+        return Hessian(_frozen(x.value), _frozen(x.deriv), _frozen(x.second))
+    if isinstance(x, Gradient):
+        return Gradient(_frozen(x.value), _frozen(x.deriv))
+    return _frozen(x)
+
+
+def _val(x: Any) -> Vec:
+    """Values of a plain array or derivative type."""
+    return np.asarray(x.value if isinstance(x, Gradient | Hessian) else x, dtype=np.float64)
+
+
+def _comps(x: Any, ref: Sequence[Vec]) -> list[Vec]:
+    """Value and derivative arrays of ``x``, laid out like ``ref`` (zeros for a constant)."""
+    if isinstance(x, Hessian):
+        parts = [x.value, x.deriv, x.second]
+    elif isinstance(x, Gradient):
+        parts = [x.value, x.deriv]
+    else:
+        parts = [np.asarray(x, dtype=np.float64)]
+    if len(parts) != len(ref):
+        if len(parts) == 1:
+            return [parts[0], *(np.zeros_like(r) for r in ref[1:])]
+        raise TypeError("derivative order of the right-hand side differs from the state")
+    return parts
+
+
+def _all_finite(x: Any, with_derivatives: bool) -> bool:
+    if not with_derivatives:
+        return bool(np.all(np.isfinite(_val(x))))
+    if isinstance(x, Hessian):
+        return all(bool(np.all(np.isfinite(a))) for a in (x.value, x.deriv, x.second))
+    if isinstance(x, Gradient):
+        return all(bool(np.all(np.isfinite(a))) for a in (x.value, x.deriv))
+    return bool(np.all(np.isfinite(x)))
+
+
+def _expand(tol: Vec, like: Vec) -> Vec:
+    """Broadcast a per-component tolerance over trailing derivative axes."""
+    return tol.reshape(tol.shape + (1,) * (like.ndim - tol.ndim))
+
+
+def _rms(x: Vec) -> float:
+    return float(np.sqrt(np.mean(x * x)))
+
+
+def _check_tolerance(name: str, value: ArrayLike) -> Vec:
+    arr = np.asarray(value, dtype=np.float64)
+    if not np.all(np.isfinite(arr)) or np.any(arr < 0.0):
+        raise ValueError(f"{name} must be finite and non-negative")
+    return arr
+
+
+def _tolerance_for(name: str, arr: Vec, shape: tuple[int, ...]) -> Vec:
+    if arr.ndim == 0:
+        return np.full(shape, float(arr))
+    if arr.shape != shape:
+        raise ValueError(f"{name} has shape {arr.shape}, expected a scalar or shape {shape}")
+    return arr
+
+
+class _ExplicitRK:
+    """Common machinery for the explicit Runge-Kutta solvers."""
+
+    _tableau: Tableau
+    _error_exponent: float
+
+    def __init__(
+        self,
+        rtol: float | ArrayLike,
+        atol: float | ArrayLike,
+        *,
+        first_step: float | None,
+        min_step: float,
+        max_step: float,
+        max_evaluations: int,
+        derivative_error_control: bool = False,
+    ) -> None:
+        self._rtol = _check_tolerance("rtol", rtol)
+        self._atol = _check_tolerance("atol", atol)
+        if np.any(self._rtol + self._atol <= 0.0):
+            raise ValueError("rtol + atol must be positive for every component")
+        if first_step is not None and not (first_step > 0.0 and math.isfinite(first_step)):
+            raise ValueError("first_step must be positive and finite")
+        if not min_step >= 0.0 or not math.isfinite(min_step):
+            raise ValueError("min_step must be non-negative and finite")
+        if not max_step > 0.0:
+            raise ValueError("max_step must be positive")
+        if min_step > max_step:
+            raise ValueError("min_step must not exceed max_step")
+        _check_evaluations(max_evaluations)
+        self.first_step = first_step
+        self.min_step = min_step
+        self.max_step = max_step
+        self.max_evaluations = max_evaluations
+        self.derivative_error_control = derivative_error_control
+
+    # -- public -----------------------------------------------------------------------------
+
+    def solve(
+        self,
+        rhs: Rhs,
+        t_span: tuple[float, float],
+        y0: State,
+        *,
+        events: Sequence[object] = (),
+        dense: bool = False,
+    ) -> ODEResult:
+        """Integrate ``y' = rhs(t, y)`` from ``t_span[0]`` to ``t_span[1]``.
+
+        Integration runs backward when ``t_span[1] < t_span[0]``.
+        ``y0`` may be a ``Gradient`` or ``Hessian`` (from ``variables``, including any
+        parameters), and ``rhs`` then receives and returns that type. The result carries the
+        derivatives of the final state. The step size is controlled from values only unless
+        ``derivative_error_control`` is true, so the values match a plain run exactly.
+
+        Raises:
+            TypeError: If ``y0`` is a plain array but ``rhs`` returns a derivative type.
+            NotImplementedError: If ``events`` or ``dense`` is used (not yet supported).
+            StepSizeError: If the step falls below ``min_step`` or ten times the float spacing
+                at ``t``. Carries the last valid time and state.
+            ConvergenceError: If ``max_evaluations`` is exhausted.
+            ValueError: For invalid input or a non-finite initial derivative.
+        """
+        _reject_deferred(events, dense)
+        t0, t1 = float(t_span[0]), float(t_span[1])
+        y: State = _readonly(y0 if isinstance(y0, Gradient | Hessian) else np.asarray(y0, float))
+        shape = _val(y).shape
+        if len(shape) != 1 or _val(y).size == 0:
+            raise ValueError(f"y0 must be a non-empty 1-D array, received shape {shape}")
+        if not (math.isfinite(t0) and math.isfinite(t1)):
+            raise ValueError("t_span must be finite")
+        return self._integrate(rhs, t0, t1, y)
+
+    # -- hooks ------------------------------------------------------------------------------
+
+    @property
+    def _fixed_step(self) -> float | None:
+        return None
+
+    def _error_norm(self, out_err: Vec, out_err3: Vec | None, scale: Vec) -> float:
+        """Error norm of flat arrays (the components are already concatenated)."""
+        q = out_err / scale
+        if out_err3 is None:
+            return _rms(q)
+        # Combined DOP853 norm: |h| * e5^2 / sqrt(n * (e5^2 + 0.01 * e3^2)), where the
+        # errors here already include h, so h cancels.
+        a = float(np.sum(q * q))
+        b = float(np.sum((out_err3 / scale) ** 2))
+        denom = a + _DP8_E3_WEIGHT * b
+        if denom <= 0.0:
+            return 0.0
+        return a / math.sqrt(q.size * denom)
+
+    # -- integration ------------------------------------------------------------------------
+
+    def _integrate(self, rhs: Rhs, t0: float, t1: float, y_start: State) -> ODEResult:
+        shape = _val(y_start).shape
+        deriv = self.derivative_error_control
+        tab = self._tableau
+        fixed = self._fixed_step
+        n_eval = 0
+
+        plain = not isinstance(y_start, Gradient | Hessian)
+
+        def f(t: float, y: Any) -> Any:
+            nonlocal n_eval
+            n_eval += 1
+            out = rhs(t, y)
+            if isinstance(out, Gradient | Hessian):
+                if plain:
+                    raise TypeError("rhs returned a derivative type but y0 is a plain array")
+            else:
+                out = np.asarray(out, dtype=np.float64)
+            if _val(out).shape != shape:
+                raise DimensionError(shape, _val(out).shape, context="rhs output")
+            return out
+
+        rtol = _tolerance_for("rtol", self._rtol, shape)
+        atol = _tolerance_for("atol", self._atol, shape)
+
+        t, y = t0, y_start
+        if t0 == t1:
+            return ODEResult(t, _readonly(y), "finished", (), None, 0, 0, 0)
+        direction = 1.0 if t1 > t0 else -1.0
+
+        f_init = f(t, y)
+        if not _all_finite(f_init, deriv):
+            raise ValueError("rhs is not finite at the initial point")
+
+        if fixed is not None:
+            h_abs = fixed
+        else:
+            if self.first_step is not None:
+                h_abs = self.first_step
+            else:
+                h_abs = self._initial_step(f, t, y, f_init, direction, abs(t1 - t0), rtol, atol)
+            h_abs = min(h_abs, self.max_step)
+
+        f0: Vec | None = f_init
+        n_steps = n_rejected = 0
+        while t != t1:
+            if n_eval >= self.max_evaluations:
+                raise ConvergenceError(
+                    f"max_evaluations={self.max_evaluations} exhausted at t={t}",
+                    best_estimate=(t, _readonly(y)),
+                    iterations=n_steps,
+                )
+            remaining = t1 - t
+            final = abs(remaining) <= h_abs * _FINAL_SLACK
+            used = abs(remaining) if final else h_abs
+            if not final and used < max(self.min_step, _SPACING_FACTOR * np.spacing(abs(t))):
+                raise StepSizeError(
+                    f"step size {used:.3e} at t={t} is below the allowed minimum",
+                    time=t,
+                    state=_readonly(y),
+                )
+            h = direction * used
+            t_new = t1 if final else t + h
+            if f0 is None:
+                f0 = f(t, y)
+            # Overflow or inf - inf inside a rejected step is handled by the finiteness check.
+            with np.errstate(over="ignore", invalid="ignore"):
+                out = rk_step(f, t, y, h, f0, *tab.arrays())
+
+            finite = all(
+                _all_finite(a, deriv)
+                for a in (out.y_new, out.f_new, out.err, out.err3)
+                if a is not None
+            )
+            if not finite:
+                n_rejected += 1
+                h_abs = used / 2.0
+                continue
+
+            if fixed is None:
+                assert out.err is not None
+                err = self._error_norm(*_error_inputs(y, out, rtol, atol, deriv))
+                if not math.isfinite(err):
+                    n_rejected += 1
+                    h_abs = used / 2.0
+                    continue
+                if err > 1.0:
+                    n_rejected += 1
+                    h_abs = used * max(_MIN_FACTOR, _SAFETY * err**-self._error_exponent)
+                    continue
+                factor = (
+                    _MAX_FACTOR
+                    if err == 0.0
+                    else min(_MAX_FACTOR, _SAFETY * err**-self._error_exponent)
+                )
+                h_abs = min(used * factor, self.max_step)
+            else:
+                h_abs = fixed
+
+            t, y = t_new, out.y_new
+            f0 = out.f_new
+            n_steps += 1
+
+        return ODEResult(t, _readonly(y), "finished", (), None, n_steps, n_rejected, n_eval)
+
+    def _initial_step(
+        self,
+        f: Callable[[float, Any], Any],
+        t: float,
+        y: Any,
+        f0: Any,
+        direction: float,
+        interval: float,
+        rtol: Vec,
+        atol: Vec,
+    ) -> float:
+        """Starting step from the size of the state and its derivative (Hairer et al.)."""
+        f0_val = _val(f0)
+        y_val = _val(y)
+        scale = atol + np.abs(y_val) * rtol
+        d0 = _rms(y_val / scale)
+        d1 = _rms(f0_val / scale)
+        h0 = 1e-6 if d0 < 1e-5 or d1 < 1e-5 else 0.01 * d0 / d1
+        h0 = min(h0, interval)
+        f1 = f(t + direction * h0, y + direction * h0 * f0)
+        f1_val = _val(f1)
+        if not np.all(np.isfinite(f1_val)):
+            # No curvature estimate is available. The controller rejects the step if needed.
+            return h0
+        d2 = _rms((f1_val - f0_val) / scale) / h0
+        if d1 <= 1e-15 and d2 <= 1e-15:
+            h1 = max(1e-6, h0 * 1e-3)
+        else:
+            h1 = (0.01 / max(d1, d2)) ** (1.0 / (self._tableau.error_order + 1))
+        return min(100.0 * h0, h1, interval)
+
+
+def _error_inputs(
+    y: Any, out: StepOutput, rtol: Vec, atol: Vec, with_derivatives: bool
+) -> tuple[Vec, Vec | None, Vec]:
+    """Flat error, order-3 error and scale, over values (and derivatives if requested)."""
+    ref = _ref(y)
+    y_old = _comps(y, ref)
+    y_new = _comps(out.y_new, ref)
+    err = _comps(out.err, ref)
+    err3 = None if out.err3 is None else _comps(out.err3, ref)
+    count = len(ref) if with_derivatives else 1
+    scales = [
+        _expand(atol, y_old[i])
+        + _expand(rtol, y_old[i]) * np.maximum(np.abs(y_old[i]), np.abs(y_new[i]))
+        for i in range(count)
+    ]
+    flat_scale = np.concatenate([s.ravel() for s in scales])
+    flat_err = np.concatenate([e.ravel() for e in err[:count]])
+    flat_err3 = None if err3 is None else np.concatenate([e.ravel() for e in err3[:count]])
+    return flat_err, flat_err3, flat_scale
+
+
+def _ref(x: Any) -> list[Vec]:
+    if isinstance(x, Hessian):
+        return [x.value, x.deriv, x.second]
+    if isinstance(x, Gradient):
+        return [x.value, x.deriv]
+    return [np.asarray(x, dtype=np.float64)]
+
+
+def _check_evaluations(max_evaluations: int) -> None:
+    if max_evaluations < 1:
+        raise ValueError("max_evaluations must be at least 1")
+
+
+def _reject_deferred(events: Sequence[object], dense: bool) -> None:
+    if len(events) > 0:
+        raise NotImplementedError("events are not supported yet")
+    if dense:
+        raise NotImplementedError("dense output is not supported yet")
+
+
+class _Adaptive(_ExplicitRK):
+    """Shared constructor of the adaptive Dormand-Prince methods.
+
+    Args:
+        rtol: Relative tolerance, a scalar or one value per state component.
+        atol: Absolute tolerance, a scalar or one value per state component.
+        first_step: Initial step size, or ``None`` to choose one automatically.
+        min_step: Smallest allowed step. Below it, :class:`StepSizeError` is raised.
+        max_step: Largest allowed step.
+        max_evaluations: Budget of right-hand-side evaluations.
+        derivative_error_control: If true, derivative components also enter the error norm
+            and the non-finite checks. By default only values do.
+    """
+
+    def __init__(
+        self,
+        rtol: float | ArrayLike = 1e-10,
+        atol: float | ArrayLike = 1e-10,
+        *,
+        first_step: float | None = None,
+        min_step: float = 0.0,
+        max_step: float = np.inf,
+        max_evaluations: int = 10_000_000,
+        derivative_error_control: bool = False,
+    ) -> None:
+        super().__init__(
+            rtol,
+            atol,
+            first_step=first_step,
+            min_step=min_step,
+            max_step=max_step,
+            max_evaluations=max_evaluations,
+            derivative_error_control=derivative_error_control,
+        )
+
+
+class DormandPrince853(_Adaptive):
+    """Dormand-Prince 8(5,3) adaptive method, the default for high-accuracy propagation."""
+
+    _tableau = DORMAND_PRINCE_853
+    _error_exponent = 1.0 / 8.0
+
+
+class DormandPrince54(_Adaptive):
+    """Dormand-Prince 5(4) adaptive method. Same interface as :class:`DormandPrince853`."""
+
+    _tableau = DORMAND_PRINCE_54
+    _error_exponent = 1.0 / 5.0
+
+
+class RungeKutta4(_ExplicitRK):
+    """Classical fixed-step Runge-Kutta method of order 4.
+
+    Args:
+        step: Step size. The last step is shortened to end exactly at the final time.
+        max_evaluations: Budget of right-hand-side evaluations.
+    """
+
+    _tableau = RUNGE_KUTTA_4
+    _error_exponent = 0.0
+
+    def __init__(self, step: float, *, max_evaluations: int = 10_000_000) -> None:
+        if not (step > 0.0 and math.isfinite(step)):
+            raise ValueError("step must be positive and finite")
+        _check_evaluations(max_evaluations)
+        self.step = step
+        self._rtol = np.asarray(0.0)
+        self._atol = np.asarray(0.0)
+        self.first_step = None
+        self.min_step = 0.0
+        self.max_step = np.inf
+        self.max_evaluations = max_evaluations
+        self.derivative_error_control = False
+
+    @property
+    def _fixed_step(self) -> float | None:
+        return self.step
