@@ -304,12 +304,6 @@ def test_result_does_not_alias_initial_state() -> None:
     assert res.y[0] == 1.0
 
 
-@pytest.mark.parametrize("cls", [DormandPrince54, DormandPrince853])
-def test_events_are_not_implemented(cls: Adaptive) -> None:
-    with pytest.raises(NotImplementedError):
-        cls().solve(decay, (0.0, 1.0), np.array([1.0]), events=[object()])
-
-
 def test_initial_state_must_be_one_dimensional() -> None:
     with pytest.raises(ValueError, match="1-D"):
         DormandPrince54().solve(decay, (0.0, 1.0), np.array(1.0))

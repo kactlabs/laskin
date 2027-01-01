@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Final, Literal
 
 import numpy as np
@@ -17,6 +17,7 @@ from numpy.typing import ArrayLike, NDArray
 
 from laskin.diff import Gradient, Hessian
 from laskin.errors import ConvergenceError, DimensionError, StepSizeError
+from laskin.ode._events import Action, Crossing, Event, EventDetector, EventRecord, _scalar
 from laskin.ode._interpolants import (
     DenseKind,
     DenseSolution,
@@ -45,6 +46,11 @@ _SPACING_FACTOR: Final = 10.0
 # A step within this relative slack of the end time is taken as the final step, so that
 # rounding in ``t + h`` does not leave a sliver of the interval for an extra step.
 _FINAL_SLACK: Final = 1.0 + 1e-12
+# The slope of an event function is zero to working precision when, over the step that holds
+# the event, it is below this fraction of the mean rate needed to change ``g`` by its size at
+# the ends of the step. A zero of ``g`` with zero slope (an odd-order touch) can only be
+# located to about the square root of the rounding unit, so the slope there is this small.
+_SLOPE_EPS: Final = math.sqrt(float(np.finfo(np.float64).eps))
 # Weight of the order-3 estimate in the combined DOP853 error norm (Hairer, Norsett and
 # Wanner, "Solving ODEs I", section II.5, and dop853.f).
 _DP8_E3_WEIGHT: Final = 0.01
@@ -66,16 +72,20 @@ class ODEResult:
         n_steps: Number of accepted steps.
         n_rejected: Number of rejected steps.
         n_evaluations: Number of right-hand-side evaluations.
+        t_derivative: For a run stopped by an event with a ``Gradient`` state, the
+            derivatives of the final time ``t`` with respect to the seeded variables, shape
+            ``(n,)``. ``None`` otherwise.
     """
 
     t: float
     y: State
     status: Literal["finished", "stopped_by_event"]
-    events: tuple[object, ...]
+    events: tuple[EventRecord, ...]
     sol: DenseSolution | None
     n_steps: int
     n_rejected: int
     n_evaluations: int
+    t_derivative: Vec | None = None
 
 
 def _frozen(a: Any) -> Vec:
@@ -192,12 +202,24 @@ class _ExplicitRK:
         t_span: tuple[float, float],
         y0: State,
         *,
-        events: Sequence[object] = (),
+        events: Sequence[Event] = (),
         dense: bool = False,
     ) -> ODEResult:
         """Integrate ``y' = rhs(t, y)`` from ``t_span[0]`` to ``t_span[1]``.
 
         Integration runs backward when ``t_span[1] < t_span[0]``.
+        ``Action.STOP`` ends the run at the event (status ``"stopped_by_event"``).
+        ``Action.RESET_STATE`` and ``Action.RESET_DERIVATIVES`` cut the step at the event,
+        discard the rest of it and restart from the event with a fresh ``rhs`` evaluation.
+        Events simultaneous (within tolerance) with and registered after such an event are
+        not processed, as the rest of the step is discarded.
+        With a ``Gradient`` state the event time is located from values only. Its derivative
+        ``dt*`` is then taken from the event function, ``g`` and ``rhs`` must accept a
+        ``Gradient`` time as well as a ``Gradient`` state (use NumPy ufuncs on ``t``), and
+        the derivatives of the state include the change of the event time (see the design
+        notes on events and derivatives). Event records then hold ``Gradient`` states at the
+        moving event time and ``t_derivative``. The derivatives of a dense solution are at
+        fixed time, so they differ from those of a stopped run's final state by ``f dt*``.
         ``y0`` may be a ``Gradient`` or ``Hessian`` (from ``variables``, including any
         parameters), and ``rhs`` then receives and returns that type. The result carries the
         derivatives of the final state. The step size is controlled from values only unless
@@ -205,13 +227,17 @@ class _ExplicitRK:
 
         Raises:
             TypeError: If ``y0`` is a plain array but ``rhs`` returns a derivative type.
-            NotImplementedError: If ``events`` is used (not yet supported).
+            NotImplementedError: If ``events`` is used with a ``Hessian`` state. Raised
+                before the first step.
+            ConvergenceError: If, with a ``Gradient`` state, the time derivative of an event
+                function is zero to working precision at a located event.
+            TypeError: If ``events`` holds something other than :class:`Event`.
             StepSizeError: If the step falls below ``min_step`` or ten times the float spacing
                 at ``t``. Carries the last valid time and state.
             ConvergenceError: If ``max_evaluations`` is exhausted.
             ValueError: For invalid input or a non-finite initial derivative.
         """
-        _reject_deferred(events)
+        _reject_deferred(events, y0)
         t0, t1 = float(t_span[0]), float(t_span[1])
         y: State = _readonly(y0 if isinstance(y0, Gradient | Hessian) else np.asarray(y0, float))
         shape = _val(y).shape
@@ -219,7 +245,7 @@ class _ExplicitRK:
             raise ValueError(f"y0 must be a non-empty 1-D array, received shape {shape}")
         if not (math.isfinite(t0) and math.isfinite(t1)):
             raise ValueError("t_span must be finite")
-        return self._integrate(rhs, t0, t1, y, dense)
+        return self._integrate(rhs, t0, t1, y, dense, events)
 
     # -- hooks ------------------------------------------------------------------------------
 
@@ -244,7 +270,13 @@ class _ExplicitRK:
     # -- integration ------------------------------------------------------------------------
 
     def _integrate(
-        self, rhs: Rhs, t0: float, t1: float, y_start: State, dense: bool = False
+        self,
+        rhs: Rhs,
+        t0: float,
+        t1: float,
+        y_start: State,
+        dense: bool = False,
+        events: Sequence[Event] = (),
     ) -> ODEResult:
         shape = _val(y_start).shape
         deriv = self.derivative_error_control
@@ -289,7 +321,11 @@ class _ExplicitRK:
                 h_abs = self._initial_step(f, t, y, f_init, direction, abs(t1 - t0), rtol, atol)
             h_abs = min(h_abs, self.max_step)
 
+        detector = EventDetector(events, t, _val(y)) if events else None
+        records: list[EventRecord] = []
         segments: list[Segment] = []
+        stopped = False
+        t_deriv: Vec | None = None
         f0: Vec | None = f_init
         n_steps = n_rejected = 0
         while t != t1:
@@ -347,16 +383,41 @@ class _ExplicitRK:
                 h_abs = fixed
 
             f_new = out.f_new
-            if dense:
+            cut: _Cut | None = None
+            if dense or detector is not None:
                 if f_new is None:
                     f_new = f(t_new, out.y_new)
-                segments.append(step_segment(self._dense_kind, f, t, h, y, out.y_new, out.k, f_new))
-            t, y = t_new, out.y_new
-            f0 = f_new
+                segment = step_segment(self._dense_kind, f, t, h, y, out.y_new, out.k, f_new)
+                if detector is not None:
+                    found, cut = _step_events(detector, segment, t, t_new, y, out.y_new, shape, f)
+                    records.extend(found)
+                    if cut is not None:
+                        segment = _shorten(segment, cut.t)
+                if dense and segment.t_lo < segment.t_hi:
+                    segments.append(segment)
             n_steps += 1
+            if cut is None:
+                t, y = t_new, out.y_new
+                f0 = f_new
+                continue
+            t, y = cut.t, _readonly(cut.y)
+            if cut.stop:
+                stopped = True
+                t_deriv = cut.t_derivative
+                break
+            assert detector is not None
+            detector.restart(t, _val(y), [cut.crossing])
+            f0 = None
 
+        if dense and not segments:
+            segments.append(constant_segment(t, y))
         sol = DenseSolution._from_segments(segments, direction) if dense else None
-        return ODEResult(t, _readonly(y), "finished", (), sol, n_steps, n_rejected, n_eval)
+        status: Literal["finished", "stopped_by_event"] = (
+            "stopped_by_event" if stopped else "finished"
+        )
+        return ODEResult(
+            t, _readonly(y), status, tuple(records), sol, n_steps, n_rejected, n_eval, t_deriv
+        )
 
     def _initial_step(
         self,
@@ -424,9 +485,164 @@ def _check_evaluations(max_evaluations: int) -> None:
         raise ValueError("max_evaluations must be at least 1")
 
 
-def _reject_deferred(events: Sequence[object]) -> None:
-    if len(events) > 0:
-        raise NotImplementedError("events are not supported yet")
+def _reject_deferred(events: Sequence[Event], y0: Any) -> None:
+    for ev in events:
+        if not isinstance(ev, Event):
+            raise TypeError(f"events must be Event instances, received {type(ev).__name__}")
+    if len(events) > 0 and isinstance(y0, Hessian):
+        raise NotImplementedError(
+            "events with Hessian states are not supported: second derivatives through events "
+            "are out of scope"
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class _Cut:
+    """A step cut by an event that stops or restarts the run.
+
+    Attributes:
+        t: Event time.
+        y: State to continue from (the state after the action).
+        stop: Whether the run ends here.
+        crossing: The crossing, to be excluded from detection after the restart.
+        t_derivative: Derivatives of ``t`` for a ``Gradient`` run, else ``None``.
+    """
+
+    t: float
+    y: State
+    stop: bool
+    crossing: Crossing
+    t_derivative: Vec | None = None
+
+
+def _shorten(segment: Segment, t_event: float) -> Segment:
+    """Same polynomial, valid only up to the event time."""
+    if segment.h > 0.0:
+        return replace(segment, t_hi=t_event)
+    return replace(segment, t_lo=t_event)
+
+
+def _apply_reset(event: Event, t: Any, y: Any, shape: tuple[int, ...]) -> State:
+    """Apply ``event.reset``. ``t`` and ``y`` are plain, or a ``Gradient`` time and state."""
+    assert event.reset is not None
+    reset: Callable[[Any, Any], Any] = event.reset
+    out = reset(t, y)
+    value = np.asarray(out.value if isinstance(out, Gradient) else out, dtype=np.float64)
+    if value.shape != shape:
+        raise DimensionError(shape, value.shape, context="reset output")
+    if not np.all(np.isfinite(value)):
+        raise ValueError(f"reset of event {event.name!r} is not finite at t={float(_val(t))!r}")
+    if not isinstance(y, Gradient):
+        return _frozen(value)
+    deriv = out.deriv if isinstance(out, Gradient) else np.zeros((*shape, y.n))
+    return Gradient(_frozen(value), _frozen(deriv))
+
+
+def _deriv_of(x: Any, n: int) -> Vec:
+    """Derivatives of a scalar event function result (zeros for a constant), shape ``(n,)``."""
+    if isinstance(x, Gradient):
+        return np.asarray(np.broadcast_to(x.deriv, (n,)), dtype=np.float64)
+    return np.zeros(n)
+
+
+def _moving_state(
+    event: Event,
+    c: Crossing,
+    solution: DenseSolution,
+    f: Rhs,
+    y_event: Vec,
+    ends: Sequence[tuple[float, Vec]],
+) -> tuple[Gradient, Vec]:
+    """Steps 2 to 7 of "Events and derivatives": the event time derivative and moving state.
+
+    Returns the state ``x- + f- dt*`` at the moving event time, and ``dt*`` (shape ``(n,)``).
+    ``f-`` is taken at the end of the final bracket before the crossing, so that a change of
+    dynamics at the event is seen on the correct side.
+
+    Raises:
+        ConvergenceError: If ``dg/dt`` is zero to working precision.
+    """
+    g: Callable[[Any, Any], Any] = event.function
+    x_fixed = solution(c.t)
+    assert isinstance(x_fixed, Gradient)
+    x_minus = Gradient(y_event, x_fixed.deriv)
+    n = x_minus.n
+    numerator = _deriv_of(g(c.t, x_minus), n)
+    x_before = solution(c.t_before)
+    f_minus = _val(f(c.t_before, x_before))
+    # dg/dt = Dg . f- + dg/dt, from one evaluation with a seed along the trajectory. The
+    # same evaluation with a zero seed removes the direct dependence on the parameters.
+    seeded = g(Gradient(c.t, np.ones(n)), Gradient(y_event, np.repeat(f_minus[:, None], n, axis=1)))
+    direct = g(c.t, Gradient(y_event, np.zeros((*y_event.shape, n))))
+    slope = float(_deriv_of(seeded, n)[0] - _deriv_of(direct, n)[0])
+    scale = max(abs(_scalar(event.function(t, y))) for t, y in ends)
+    width = abs(ends[1][0] - ends[0][0])
+    if not math.isfinite(slope) or abs(slope) * width <= _SLOPE_EPS * scale:
+        raise ConvergenceError(
+            f"event {event.name!r} at t={c.t!r}: the time derivative of the event function "
+            f"is zero to working precision ({slope!r}), so the event time has no derivative",
+            best_estimate=(c.t, _frozen(y_event)),
+            iterations=0,
+        )
+    dt = -numerator / slope
+    shift = Gradient(0.0, dt)
+    return x_minus + f_minus * shift, dt
+
+
+def _step_events(
+    detector: EventDetector,
+    segment: Segment,
+    t_a: float,
+    t_b: float,
+    y_a: Any,
+    y_b: Any,
+    shape: tuple[int, ...],
+    f: Rhs,
+) -> tuple[list[EventRecord], _Cut | None]:
+    """Records of the events inside one accepted step, in the order they are handled.
+
+    Handling stops at the first event that stops the run or resets the state. That event is
+    returned as the cut; crossings after it are discarded. With a ``Gradient`` state the
+    records and the cut carry derivatives through the event time (design, "Events and
+    derivatives").
+    """
+    gradient = isinstance(y_a, Gradient)
+    ya, yb = _val(y_a), _val(y_b)
+    solution = DenseSolution._from_segments([segment], 1.0 if t_b >= t_a else -1.0)
+
+    def state_at(t: float) -> Vec:
+        if t == t_a:
+            return ya
+        if t == t_b:
+            return yb
+        return _frozen(_val(solution(t)))
+
+    out: list[EventRecord] = []
+    for c in detector.scan(t_a, t_b, state_at):
+        ev = detector.events[c.index]
+        y_event = state_at(c.t)
+        before: Any = y_event
+        t_arg: Any = c.t
+        dt: Vec | None = None
+        if gradient:
+            before, dt = _moving_state(ev, c, solution, f, y_event, [(t_a, ya), (t_b, yb)])
+            t_arg = Gradient(c.t, dt)
+        if ev.action is Action.CONTINUE:
+            out.append(EventRecord(ev, c.t, before, before, dt))
+            continue
+        if ev.action is Action.STOP:
+            out.append(EventRecord(ev, c.t, before, before, dt))
+            return out, _Cut(c.t, before, True, c, dt)
+        after: Any = before
+        if ev.action is Action.RESET_STATE:
+            after = _apply_reset(ev, t_arg, before, shape)
+        out.append(EventRecord(ev, c.t, before, after, dt))
+        running: Any = after
+        if dt is not None:
+            # Back to fixed time, with the dynamics after the event.
+            running = after - _val(f(c.t, after)) * Gradient(0.0, dt)
+        return out, _Cut(c.t, running, False, c, dt)
+    return out, None
 
 
 class _Adaptive(_ExplicitRK):

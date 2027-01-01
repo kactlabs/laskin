@@ -11,7 +11,7 @@ from numpy.typing import NDArray
 
 import laskin as lk
 from laskin.diff import Gradient, Hessian, jacobian, variables
-from laskin.ode import DormandPrince54, DormandPrince853, ODEResult, RungeKutta4
+from laskin.ode import DormandPrince54, DormandPrince853, Event, ODEResult, RungeKutta4
 
 Vec = NDArray[np.float64]
 Adaptive = type[DormandPrince54] | type[DormandPrince853]
@@ -259,8 +259,10 @@ def test_plain_state_with_derivative_rhs_is_rejected() -> None:
         DormandPrince54().solve(rhs, (0.0, 1.0), np.array([1.0]))
 
 
-@pytest.mark.req("3.4")
-def test_events_remain_unsupported_with_derivatives() -> None:
-    s0 = variables([1.0, 0.5])
+@pytest.mark.req("4.9")
+def test_events_with_hessian_are_unsupported() -> None:
+    s0 = variables([1.0, 0.5], order=2)
     with pytest.raises(NotImplementedError):
-        DormandPrince54().solve(decay_with_k, (0.0, 1.0), s0, events=[object()])
+        DormandPrince54().solve(
+            decay_with_k, (0.0, 1.0), s0, events=[Event(function=lambda t, y: t - 0.5)]
+        )
