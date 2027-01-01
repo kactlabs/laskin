@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `laskin.roots` with `bisect`, `brent`, `bracketing_brent`, `secant`, `newton`, `polynomial_roots` and `find_bracket`. Bracketed methods can return the bracket end on either side of the root.
+- `laskin.ode` with the `RungeKutta4`, `DormandPrince54` and `DormandPrince853` integrators, adaptive step control, `ODEResult` and `DenseSolution` dense output. Solutions can carry `Gradient` derivatives; `Hessian` states are supported without events.
+- Event handling in `laskin.ode` through `Event`, `Action` and `EventRecord`:
+  - Detection on the step interpolant with `max_check` sampling, a direction filter, and ordering of simultaneous events in registration order. An event function that is zero at the start is not reported.
+  - The actions `CONTINUE`, `STOP`, `RESET_STATE` and `RESET_DERIVATIVES`, with restarts that do not re-trigger the same crossing. `Event` rejects a `reset` function for any action other than `RESET_STATE`.
+  - Dense output cut at events, with `side="before"` and `side="after"` at a reset time.
+  - Derivatives through events for `Gradient` states and all four actions, including the event-time derivative in `EventRecord.t_derivative` and `ODEResult.t_derivative`.
+- Bouncing-ball tests and Hypothesis property tests for event detection and for derivatives through resets.
+
+### Fixed
+
+- `EventDetector.restart` no longer misses the next crossing when the event function is exactly zero at the restart point, such as a ball reset at height 0.
+
+### Known limitations
+
+- After a reset or stop, simultaneous events registered later are dropped.
+- Events with `Hessian` states raise `NotImplementedError`.
+- With a `Gradient` state, the event function, reset and right-hand side must accept a `Gradient` time, using NumPy ufuncs on `t`.
+- A `ConvergenceError` is raised when the event function has zero slope at the crossing, to working precision.
+
 ## [0.0.2] - 2027-01-01
 
 First release with functional code. It replaces the empty 0.0.1 placeholder. The API is not stable yet.
