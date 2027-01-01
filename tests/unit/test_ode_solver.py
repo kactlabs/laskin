@@ -305,13 +305,9 @@ def test_result_does_not_alias_initial_state() -> None:
 
 
 @pytest.mark.parametrize("cls", [DormandPrince54, DormandPrince853])
-def test_events_and_dense_are_not_implemented(cls: Adaptive) -> None:
+def test_events_are_not_implemented(cls: Adaptive) -> None:
     with pytest.raises(NotImplementedError):
         cls().solve(decay, (0.0, 1.0), np.array([1.0]), events=[object()])
-    with pytest.raises(NotImplementedError):
-        cls().solve(decay, (0.0, 1.0), np.array([1.0]), dense=True)
-    with pytest.raises(NotImplementedError):
-        RungeKutta4(step=0.1).solve(decay, (0.0, 1.0), np.array([1.0]), dense=True)
 
 
 def test_initial_state_must_be_one_dimensional() -> None:

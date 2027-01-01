@@ -17,6 +17,13 @@ from numpy.typing import ArrayLike, NDArray
 
 from laskin.diff import Gradient, Hessian
 from laskin.errors import ConvergenceError, DimensionError, StepSizeError
+from laskin.ode._interpolants import (
+    DenseKind,
+    DenseSolution,
+    Segment,
+    constant_segment,
+    step_segment,
+)
 from laskin.ode._kernels import StepOutput, rk_step
 from laskin.ode._tableaux import (
     DORMAND_PRINCE_54,
@@ -54,7 +61,8 @@ class ODEResult:
             final state with respect to the seeded variables (initial state and parameters).
         status: ``"finished"`` or ``"stopped_by_event"``.
         events: Event records, in the order they occurred.
-        sol: Dense solution, or ``None`` when dense output was not requested.
+        sol: Dense solution over the whole span, or ``None`` when dense output was not
+            requested.
         n_steps: Number of accepted steps.
         n_rejected: Number of rejected steps.
         n_evaluations: Number of right-hand-side evaluations.
@@ -64,7 +72,7 @@ class ODEResult:
     y: State
     status: Literal["finished", "stopped_by_event"]
     events: tuple[object, ...]
-    sol: object | None
+    sol: DenseSolution | None
     n_steps: int
     n_rejected: int
     n_evaluations: int
@@ -144,6 +152,7 @@ class _ExplicitRK:
 
     _tableau: Tableau
     _error_exponent: float
+    _dense_kind: DenseKind
 
     def __init__(
         self,
@@ -196,13 +205,13 @@ class _ExplicitRK:
 
         Raises:
             TypeError: If ``y0`` is a plain array but ``rhs`` returns a derivative type.
-            NotImplementedError: If ``events`` or ``dense`` is used (not yet supported).
+            NotImplementedError: If ``events`` is used (not yet supported).
             StepSizeError: If the step falls below ``min_step`` or ten times the float spacing
                 at ``t``. Carries the last valid time and state.
             ConvergenceError: If ``max_evaluations`` is exhausted.
             ValueError: For invalid input or a non-finite initial derivative.
         """
-        _reject_deferred(events, dense)
+        _reject_deferred(events)
         t0, t1 = float(t_span[0]), float(t_span[1])
         y: State = _readonly(y0 if isinstance(y0, Gradient | Hessian) else np.asarray(y0, float))
         shape = _val(y).shape
@@ -210,7 +219,7 @@ class _ExplicitRK:
             raise ValueError(f"y0 must be a non-empty 1-D array, received shape {shape}")
         if not (math.isfinite(t0) and math.isfinite(t1)):
             raise ValueError("t_span must be finite")
-        return self._integrate(rhs, t0, t1, y)
+        return self._integrate(rhs, t0, t1, y, dense)
 
     # -- hooks ------------------------------------------------------------------------------
 
@@ -234,7 +243,9 @@ class _ExplicitRK:
 
     # -- integration ------------------------------------------------------------------------
 
-    def _integrate(self, rhs: Rhs, t0: float, t1: float, y_start: State) -> ODEResult:
+    def _integrate(
+        self, rhs: Rhs, t0: float, t1: float, y_start: State, dense: bool = False
+    ) -> ODEResult:
         shape = _val(y_start).shape
         deriv = self.derivative_error_control
         tab = self._tableau
@@ -261,7 +272,8 @@ class _ExplicitRK:
 
         t, y = t0, y_start
         if t0 == t1:
-            return ODEResult(t, _readonly(y), "finished", (), None, 0, 0, 0)
+            sol = DenseSolution._from_segments([constant_segment(t, y)], 1.0) if dense else None
+            return ODEResult(t, _readonly(y), "finished", (), sol, 0, 0, 0)
         direction = 1.0 if t1 > t0 else -1.0
 
         f_init = f(t, y)
@@ -277,6 +289,7 @@ class _ExplicitRK:
                 h_abs = self._initial_step(f, t, y, f_init, direction, abs(t1 - t0), rtol, atol)
             h_abs = min(h_abs, self.max_step)
 
+        segments: list[Segment] = []
         f0: Vec | None = f_init
         n_steps = n_rejected = 0
         while t != t1:
@@ -333,11 +346,17 @@ class _ExplicitRK:
             else:
                 h_abs = fixed
 
+            f_new = out.f_new
+            if dense:
+                if f_new is None:
+                    f_new = f(t_new, out.y_new)
+                segments.append(step_segment(self._dense_kind, f, t, h, y, out.y_new, out.k, f_new))
             t, y = t_new, out.y_new
-            f0 = out.f_new
+            f0 = f_new
             n_steps += 1
 
-        return ODEResult(t, _readonly(y), "finished", (), None, n_steps, n_rejected, n_eval)
+        sol = DenseSolution._from_segments(segments, direction) if dense else None
+        return ODEResult(t, _readonly(y), "finished", (), sol, n_steps, n_rejected, n_eval)
 
     def _initial_step(
         self,
@@ -405,11 +424,9 @@ def _check_evaluations(max_evaluations: int) -> None:
         raise ValueError("max_evaluations must be at least 1")
 
 
-def _reject_deferred(events: Sequence[object], dense: bool) -> None:
+def _reject_deferred(events: Sequence[object]) -> None:
     if len(events) > 0:
         raise NotImplementedError("events are not supported yet")
-    if dense:
-        raise NotImplementedError("dense output is not supported yet")
 
 
 class _Adaptive(_ExplicitRK):
@@ -452,6 +469,7 @@ class DormandPrince853(_Adaptive):
     """Dormand-Prince 8(5,3) adaptive method, the default for high-accuracy propagation."""
 
     _tableau = DORMAND_PRINCE_853
+    _dense_kind = "dp853"
     _error_exponent = 1.0 / 8.0
 
 
@@ -459,6 +477,7 @@ class DormandPrince54(_Adaptive):
     """Dormand-Prince 5(4) adaptive method. Same interface as :class:`DormandPrince853`."""
 
     _tableau = DORMAND_PRINCE_54
+    _dense_kind = "dp54"
     _error_exponent = 1.0 / 5.0
 
 
@@ -471,6 +490,7 @@ class RungeKutta4(_ExplicitRK):
     """
 
     _tableau = RUNGE_KUTTA_4
+    _dense_kind = "hermite"
     _error_exponent = 0.0
 
     def __init__(self, step: float, *, max_evaluations: int = 10_000_000) -> None:

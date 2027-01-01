@@ -260,9 +260,7 @@ def test_plain_state_with_derivative_rhs_is_rejected() -> None:
 
 
 @pytest.mark.req("3.4")
-def test_events_and_dense_remain_unsupported_with_derivatives() -> None:
+def test_events_remain_unsupported_with_derivatives() -> None:
     s0 = variables([1.0, 0.5])
-    with pytest.raises(NotImplementedError):
-        DormandPrince54().solve(decay_with_k, (0.0, 1.0), s0, dense=True)
     with pytest.raises(NotImplementedError):
         DormandPrince54().solve(decay_with_k, (0.0, 1.0), s0, events=[object()])
