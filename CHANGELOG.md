@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.1] - 2027-01-02
+
+### Fixed
+
+- `NOTICE` now attributes the DOP853 coefficients in `laskin.ode` to E. Hairer and G. Wanner and includes their BSD 2-clause license text. Version 0.4.0 did not ship this notice.
+
 ## [0.4.0] - 2027-01-02
 ### Added
 
@@ -130,7 +136,8 @@ First release with functional code. It replaces the empty 0.0.1 placeholder. The
 
 - The `laskin.roots` and `laskin.ode` subpackages are empty in this release.
 
-[Unreleased]: https://github.com/kactlabs/laskin/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/kactlabs/laskin/compare/v0.4.1...HEAD
+[0.4.1]: https://github.com/kactlabs/laskin/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/kactlabs/laskin/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/kactlabs/laskin/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/kactlabs/laskin/compare/v0.1.0...v0.2.0

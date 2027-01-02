@@ -2,7 +2,7 @@
 
 Flight-dynamics numerics for Python: derivatives, linear algebra, root finding, ODE solving, least squares, Kalman filters, statistics, optimization, geometry on the sphere, interpolation, quadrature and special functions, built on NumPy and SciPy.
 
-Status: early development. Version 0.4.0 adds FFT and related transforms, clustering, arbitrary-order Taylor derivatives and the Gragg-Bulirsch-Stoer and Adams ODE methods to the 0.1.0 flight core, the 0.2.0 orbit-determination tools and the 0.3.0 geometry, interpolation, quadrature and special functions. The API may change between releases. Requires Python 3.11 or newer.
+Status: early development. Version 0.4.1 adds FFT and related transforms, clustering, arbitrary-order Taylor derivatives and the Gragg-Bulirsch-Stoer and Adams ODE methods to the 0.1.0 flight core, the 0.2.0 orbit-determination tools and the 0.3.0 geometry, interpolation, quadrature and special functions. The API may change between releases. Requires Python 3.11 or newer.
 
 ## Install
 
@@ -10,7 +10,7 @@ Status: early development. Version 0.4.0 adds FFT and related transforms, cluste
 pip install laskin
 ```
 
-## What is in 0.4.0
+## What is in 0.4.1
 
 - `laskin.diff`: `Gradient`, `Hessian` and `Taylor` types that carry exact first, second and arbitrary-order derivatives through your own functions, plus `gradient`, `hessian`, `jacobian` and `variables`.
 - `laskin.linalg`: `lu`, `qr`, `cholesky`, `svd`, `eigh`, `eig`, `schur`, `cond`, `expm`, `is_psd`, and `solve`, `inv` and `det`. The last three also accept `Gradient` and `Hessian` input.
