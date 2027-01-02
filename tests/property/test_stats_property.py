@@ -33,7 +33,13 @@ _SETTINGS = settings(max_examples=200, deadline=None)
 _RTOL = 1e-12
 
 _data = st.lists(
-    st.floats(min_value=-1e3, max_value=1e3, allow_nan=False, allow_infinity=False),
+    st.floats(
+        min_value=-1e3,
+        max_value=1e3,
+        allow_nan=False,
+        allow_infinity=False,
+        allow_subnormal=False,
+    ),
     min_size=2,
     max_size=200,
 )

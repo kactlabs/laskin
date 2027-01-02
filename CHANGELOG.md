@@ -7,6 +7,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2027-01-01
+
+### Added
+
+- `laskin.fit` for batch estimation:
+  - `linear_least_squares` solved by QR with column pivoting, with diagonal or full inverse-covariance weights, an optional Gaussian `Prior`, covariance and rank. A rank-deficient problem without a prior raises `SingularMatrixError` with the rank set.
+  - `least_squares` with Levenberg-Marquardt (default) or Gauss-Newton. Jacobians come from automatic differentiation when none is given, including through an ODE propagation.
+  - `polynomial_fit` and `harmonic_fit` (fixed frequencies).
+  - Every fit returns a `FitResult` with solution, residuals, RMS, covariance, rank, iteration count and stop reason.
+- `laskin.filter` with `LinearKalmanFilter`, `ExtendedKalmanFilter` and `UnscentedKalmanFilter`:
+  - Joseph-form covariance updates for KF and EKF, and symmetric covariances after every step.
+  - Innovation gating by probability. A rejected measurement is skipped and marked in `UpdateResult.accepted`.
+  - Innovation, innovation covariance and normalized innovation squared for every update.
+  - Automatic EKF Jacobians, including through a `laskin.ode` propagation.
+  - Rauch-Tung-Striebel smoothing for KF and EKF with `smooth` and `rts_smooth`.
+- `laskin.stats`:
+  - Normal, uniform, exponential, lognormal, gamma, beta, Student t, chi-squared and F distributions.
+  - `describe`, `covariance`, `correlation` and `linear_regression`.
+  - t, chi-squared, F, Kolmogorov-Smirnov and Wilcoxon tests.
+  - Streaming statistics with `running_stats`, `update_stats` and `merge_stats`.
+  - `correlated_gaussian` and `gauss_markov`, which draw all random numbers from a caller-supplied `numpy.random.Generator`.
+- `laskin.optimize.minimize` with Brent, Nelder-Mead, BFGS, SQP (SLSQP), linear programming and CMA-ES (own code). All methods return one `OptimizeResult`. Gradient methods use automatic gradients by default, and `success` requires that every constraint holds within `constraint_tol`.
+- Orbit-determination integration test in `tests/integration/`. It recovers a two-body orbit from noisy ground-station ranges with batch least squares and with the EKF, and checks over a seeded 30-run Monte Carlo that the errors agree with the reported covariances (NEES, NIS and residual chi-squared).
+- Hipparchus 5.0 reference data for least squares, Kalman filters and smoother, statistics and optimization (`lsq.json`, `filter.json`, `stats.json`, `optim.json`), written by the new `tests/reference/generator/OdReferenceGenerator.java`.
+
+### Changed
+
+- `tests/reference/generator/run.sh` also downloads the Hipparchus `stat`, `optim`, `filtering` and `fitting` jars and runs both generators. The v0.2 generator needs Java 16 or newer.
+
+### Known differences
+
+- The UKF builds sigma points from an eigendecomposition factor of the covariance, and Hipparchus uses the Cholesky factor. With a nonlinear measurement the corrected states differ from Hipparchus by about 1e-4 relative. The full-run comparison is kept as a strict expected failure (`test_unscented_filter_matches_hipparchus`). The owner decided to keep the eigendecomposition factor.
+- `describe` returns the biased skewness and excess kurtosis. Hipparchus returns the unbiased estimators, so the reference test converts between them before comparing.
+
 ## [0.1.0] - 2027-01-01
 
 ### Added
@@ -49,6 +83,7 @@ First release with functional code. It replaces the empty 0.0.1 placeholder. The
 
 - The `laskin.roots` and `laskin.ode` subpackages are empty in this release.
 
-[Unreleased]: https://github.com/kactlabs/laskin/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/kactlabs/laskin/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/kactlabs/laskin/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/kactlabs/laskin/compare/v0.0.2...v0.1.0
 [0.0.2]: https://github.com/kactlabs/laskin/releases/tag/v0.0.2

@@ -1,0 +1,15 @@
+{
+  "hipparchus_version": "5.0",
+  "algorithm": "BrentOptimizer, SimplexOptimizer with NelderMeadSimplex, NonLinearConjugateGradientOptimizer, SQPOptimizerS2, SimplexSolver, CMAESOptimizer",
+  "settings": {"brent": "rel 1e-12, abs 1e-14", "nelder_mead": "SimpleValueChecker(1e-14, 1e-14), initial steps 0.5", "conjugate_gradient": "Polak-Ribiere, stop when gradient norm < 1e-8, line search (1e-8, 1e-8, 1e-8)", "sqp": "SQPOptimizerS2, eps 1e-12", "linprog": "SimplexSolver defaults, x >= 0", "cma_es": "MersenneTwister seed 20240607, population 12, sigma 2, active CMA"},
+  "tolerance": {"brent": {"abs": 1e-6}, "nelder_mead": {"abs": 1e-5}, "conjugate_gradient": {"abs": 1e-6}, "sqp": {"abs": 1e-6}, "linprog": {"abs": 1e-9}, "cma_es": {"abs": 1e-5}},
+  "differences": ["Only the optimum is compared. Iteration and evaluation counts differ between implementations.", "Hipparchus has no BFGS. The conjugate-gradient case checks that Laskin BFGS reaches the same unique minimum; it does not check the same algorithm.", "Laskin SQP is SLSQP, Hipparchus SQP is SQPOptimizerS2. The problem is a strictly convex quadratic, so the optimum is unique.", "CMA-ES random streams differ between the libraries. Each run converges to the optimum of a unimodal function, and only that optimum is compared."],
+  "cases": [
+    {"name": "brent", "function": "x^4 - 3x + 1", "bracket": [-1.0, 3.0], "start": 0.5, "x": [0.9085602974489382], "fun": -1.0442606669361574},
+    {"name": "nelder-mead", "function": "exp(x) - 2x + (y - x)^2", "x0": [1.5, -1.0], "x": [0.6931472008897354, 0.6931471716845714], "fun": 0.6137056388801108},
+    {"name": "conjugate-gradient", "function": "(x-1)^2 + 2 (y+2)^2 + x y", "x0": [3.0, 2.0], "x": [2.285714285716769, -2.5714285714207077], "fun": -3.5714285714285716},
+    {"name": "sqp", "p": [[2.0, 0.5, 0.0], [0.5, 3.0, 0.2], [0.0, 0.2, 1.0]], "q": [-1.0, 0.5, -0.3], "eq": {"a": [[1, 1, 1]], "b": [1.0]}, "ineq": {"a": [[1, -1, 0]], "lower": [0.1]}, "x0": [0.3, 0.2, 0.5], "x": [0.6717892406850834, -0.2425905645403345, 0.5708013238552512], "fun": -0.3710208562019758},
+    {"name": "linprog", "c": [-3.0, -5.0], "a_ub": [[1, 0], [0, 2], [3, 2]], "b_ub": [4.0, 12.0, 18.0], "x": [2.0, 6.0], "fun": -36.0},
+    {"name": "cma-es", "function": "sum (x_i - i)^2 + 0.1 x0 x1, i = 1..3", "bounds": [-5, 5], "x0": [0, 0, 0], "sigma": 2.0, "seed": 20240607, "x": [0.9022555834698056, 1.9548872809946152, 2.9999997782150465], "fun": 0.187969924812086}
+  ]
+}

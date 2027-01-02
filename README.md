@@ -1,8 +1,8 @@
 # laskin
 
-Flight-dynamics numerics for Python: derivatives, linear algebra, root finding and ODE solving, built on NumPy and SciPy.
+Flight-dynamics numerics for Python: derivatives, linear algebra, root finding, ODE solving, least squares, Kalman filters, statistics and optimization, built on NumPy and SciPy.
 
-Status: early development. Version 0.1.0 has derivatives, linear algebra, root finding and ODE solving with event handling. The API may change between releases. Requires Python 3.11 or newer.
+Status: early development. Version 0.2.0 adds orbit determination (least squares and Kalman filters), statistics and optimization to the 0.1.0 flight core. The API may change between releases. Requires Python 3.11 or newer.
 
 ## Install
 
@@ -10,12 +10,16 @@ Status: early development. Version 0.1.0 has derivatives, linear algebra, root f
 pip install laskin
 ```
 
-## What is in 0.1.0
+## What is in 0.2.0
 
 - `laskin.diff`: `Gradient` and `Hessian` types that carry exact first and second derivatives through your own functions, plus `gradient`, `hessian`, `jacobian` and `variables`.
 - `laskin.linalg`: `lu`, `qr`, `cholesky`, `svd`, `eigh`, `eig`, `schur`, `cond`, `expm`, `is_psd`, and `solve`, `inv` and `det`. The last three also accept `Gradient` and `Hessian` input.
 - `laskin.roots`: `bisect`, `brent`, `bracketing_brent`, `secant`, `newton`, `polynomial_roots` and `find_bracket`.
 - `laskin.ode`: `RungeKutta4`, `DormandPrince54` and `DormandPrince853` with dense output, events and derivatives through events.
+- `laskin.fit`: `linear_least_squares` (pivoted QR, weights, prior, covariance, rank check), `least_squares` (Levenberg-Marquardt or Gauss-Newton, with automatic Jacobians), `polynomial_fit` and `harmonic_fit`.
+- `laskin.filter`: `LinearKalmanFilter`, `ExtendedKalmanFilter` and `UnscentedKalmanFilter` with process noise, innovation gating and innovation outputs, plus Rauch-Tung-Striebel smoothing with `smooth`. The EKF computes Jacobians automatically, also through a `laskin.ode` propagation.
+- `laskin.stats`: common distributions, descriptive and streaming statistics, covariance, correlation, linear regression, t, chi-squared, F, Kolmogorov-Smirnov and Wilcoxon tests, correlated Gaussian vectors and Gauss-Markov processes. Random draws take a `numpy.random.Generator`, so a seed gives a repeatable sequence.
+- `laskin.optimize`: `minimize` with Brent, Nelder-Mead, BFGS, SQP, linear programming and CMA-ES, all returning one `OptimizeResult`.
 - `laskin.errors`: `LaskinError` and its subclasses. Failures raise these errors, and results are never silently NaN.
 
 ## Quick start
@@ -58,6 +62,39 @@ result.t                  # time of the next perigee, with derivatives
 result.y.jacobian         # 6x6 sensitivity of the perigee state
 result.sol(1000.0).value  # state at t = 1000 s
 ```
+## Example: orbit determination from ranges
+
+Batch least squares differentiates the residuals automatically, through the ODE propagation. This is a shortened version of `tests/integration/test_orbit_determination.py`, which also runs the EKF and checks the errors against the reported covariances over a seeded Monte Carlo.
+
+```python
+import numpy as np
+import laskin as lk
+from laskin import fit
+from laskin.ode import DormandPrince853
+
+MU = 3.986004418e14  # m^3/s^2
+solver = DormandPrince853(rtol=1e-12, atol=[1e-6] * 3 + [1e-9] * 3)
+stations = np.array([[6.4e6, 0.0, 0.0], [0.0, 6.4e6, 0.0], [0.0, 0.0, 6.4e6]])  # m, inertial
+times = np.arange(60.0, 3001.0, 60.0)  # s
+
+def two_body(t, y):
+    return lk.concat([y[3:], -MU * y[:3] / lk.norm(y[:3]) ** 3])
+
+def predicted_ranges(x0):
+    sol = solver.solve(two_body, (0.0, times[-1]), x0, dense=True).sol
+    return lk.concat([lk.norm(sol(t)[:3] - s).reshape(1) for t in times for s in stations])
+
+truth = np.array([6.93e6, 0.0, 0.0, 0.0, 4.69e3, 5.92e3])
+rng = np.random.default_rng(1)
+z = np.asarray(predicted_ranges(truth)) + 10.0 * rng.standard_normal(times.size * 3)
+
+guess = truth + np.array([100.0, -80.0, 50.0, 0.1, -0.05, 0.08])
+res = fit.least_squares(
+    lambda x: z - predicted_ranges(x), guess, weights=np.full(z.size, 1.0 / 10.0**2)
+)
+res.x, res.covariance, res.rms  # estimate, its 6x6 covariance, residual RMS (m)
+```
+
 ## Development
 
 Install the dependencies from `requirements.txt`, or use the `dev` extra:
@@ -70,11 +107,17 @@ Run the checks with `pytest`, `ruff check .` and `mypy`.
 
 ### Hipparchus reference data
 
-`tests/reference/data/*.json` holds results computed with Hipparchus 5.0 (linear algebra, derivatives,
-root finding, ODEs and events). Each file records the Hipparchus version, algorithm, settings,
-tolerance and explained differences. The tests in `tests/reference/` skip when a file is absent,
-and the normal test suite does not need Java. To regenerate the data, run
-`tests/reference/generator/run.sh` (Java 11 or newer; it downloads the Hipparchus jars on first use).
+`tests/reference/data/*.json` holds results computed with Hipparchus 5.0: linear algebra, derivatives,
+root finding, ODEs and events (v0.1), and least squares and curve fitting, Kalman filters and
+smoother, statistics and optimization (v0.2). Each file records the Hipparchus version, algorithm,
+settings, tolerance and explained differences. The tests in `tests/reference/` skip when a file is
+absent, and the normal test suite does not need Java. To regenerate the data, run
+`tests/reference/generator/run.sh` (Java 16 or newer; it downloads the Hipparchus jars on first use).
+
+Known difference: the full unscented-filter comparison is an expected failure. Laskin builds sigma
+points from an eigendecomposition factor and Hipparchus from the Cholesky factor, so with a
+nonlinear measurement the results differ by about 1e-4 relative. This is accepted and kept on purpose;
+the strict expected-failure test `test_unscented_filter_matches_hipparchus` documents it.
 
 ## Changelog
 
