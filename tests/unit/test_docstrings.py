@@ -12,7 +12,15 @@ import pytest
 
 from laskin.ode import DormandPrince54, DormandPrince853, RungeKutta4
 
-PUBLIC_MODULES = ["laskin", "laskin.diff", "laskin.linalg", "laskin.roots", "laskin.ode"]
+PUBLIC_MODULES = [
+    "laskin",
+    "laskin.diff",
+    "laskin.linalg",
+    "laskin.roots",
+    "laskin.ode",
+    "laskin.fit",
+    "laskin.stats",
+]
 REQUIRED_SECTIONS = ("Args:", "Returns:", "Raises:", "Example:", "Reference:")
 
 
