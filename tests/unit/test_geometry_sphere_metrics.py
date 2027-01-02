@@ -222,3 +222,19 @@ class TestAreaAdditivity:
         polygon_only = cap.intersection(SphericalRegion.full())
         assert polygon_only.area == pytest.approx(cap.area, abs=4.0 * COARSE)
         assert polygon_only.area <= cap.area
+
+
+class TestNearDegenerateCut:
+    def test_area_additivity_with_cut_nearly_through_a_vertex_edge(self) -> None:
+        """Property 11 counterexample: a cut normal within 1e-7 of -x leaves a 1e-7 edge."""
+        tri = [
+            [0.8414709848078965, 0.0, -0.5403023058681398],
+            [-0.4207354924039481, -0.7287352493911479, -0.5403023058681398],
+            [-0.42073549240394864, 0.7287352493911475, -0.5403023058681398],
+        ]
+        a = SphericalRegion.polygon(tri)
+        b = SphericalRegion.half_space([-0.9999999999999929, 0.0, 1.1920928959999971e-07])
+        lhs = a.area + b.area
+        rhs = a.union(b).area + a.intersection(b).area
+        assert abs(lhs - rhs) < 1e-12
+        assert abs(a.union(b).area + a.union(b).complement().area - 4.0 * math.pi) < 1e-12

@@ -8,7 +8,7 @@ from typing import Any, cast
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
-from laskin.diff._rules import COMPARISONS, RULES, Rule
+from laskin.diff._rules import ALL_RULES, COMPARISONS, Rule
 from laskin.errors import DimensionError
 
 __all__ = ["Hessian"]
@@ -32,7 +32,7 @@ class Hessian:
 
     It supports the same operations as :class:`~laskin.diff.Gradient`: indexing and
     slicing, broadcasting, the operators ``+ - * / ** @``, comparisons (on values
-    only), and the NumPy ufuncs listed in :data:`laskin.diff._rules.RULES`. A plain
+    only), and the NumPy ufuncs listed in :data:`laskin.diff._rules.ALL_RULES`. A plain
     array or scalar combined with a ``Hessian`` is a constant. Other NumPy functions
     raise :class:`TypeError`, and so does combining a ``Hessian`` with a
     :class:`~laskin.diff.Gradient`.
@@ -201,7 +201,7 @@ class Hessian:
             return _matmul(*inputs)
         if ufunc in COMPARISONS:
             return ufunc(*(x.value if isinstance(x, Hessian) else x for x in inputs))
-        rule = RULES.get(ufunc)
+        rule = ALL_RULES.get(ufunc)
         if rule is None or rule.nin != len(inputs):
             return NotImplemented
         return _apply_rule(rule, inputs)

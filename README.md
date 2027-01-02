@@ -1,8 +1,8 @@
 # laskin
 
-Flight-dynamics numerics for Python: derivatives, linear algebra, root finding, ODE solving, least squares, Kalman filters, statistics and optimization, built on NumPy and SciPy.
+Flight-dynamics numerics for Python: derivatives, linear algebra, root finding, ODE solving, least squares, Kalman filters, statistics, optimization, geometry on the sphere, interpolation, quadrature and special functions, built on NumPy and SciPy.
 
-Status: early development. Version 0.2.0 adds orbit determination (least squares and Kalman filters), statistics and optimization to the 0.1.0 flight core. The API may change between releases. Requires Python 3.11 or newer.
+Status: early development. Version 0.3.0 adds geometry (rotations and regions on the sphere), interpolation, quadrature and special functions to the 0.1.0 flight core and the 0.2.0 orbit-determination tools. The API may change between releases. Requires Python 3.11 or newer.
 
 ## Install
 
@@ -10,7 +10,7 @@ Status: early development. Version 0.2.0 adds orbit determination (least squares
 pip install laskin
 ```
 
-## What is in 0.2.0
+## What is in 0.3.0
 
 - `laskin.diff`: `Gradient` and `Hessian` types that carry exact first and second derivatives through your own functions, plus `gradient`, `hessian`, `jacobian` and `variables`.
 - `laskin.linalg`: `lu`, `qr`, `cholesky`, `svd`, `eigh`, `eig`, `schur`, `cond`, `expm`, `is_psd`, and `solve`, `inv` and `det`. The last three also accept `Gradient` and `Hessian` input.
@@ -20,6 +20,10 @@ pip install laskin
 - `laskin.filter`: `LinearKalmanFilter`, `ExtendedKalmanFilter` and `UnscentedKalmanFilter` with process noise, innovation gating and innovation outputs, plus Rauch-Tung-Striebel smoothing with `smooth`. The EKF computes Jacobians automatically, also through a `laskin.ode` propagation.
 - `laskin.stats`: common distributions, descriptive and streaming statistics, covariance, correlation, linear regression, t, chi-squared, F, Kolmogorov-Smirnov and Wilcoxon tests, correlated Gaussian vectors and Gauss-Markov processes. Random draws take a `numpy.random.Generator`, so a seed gives a repeatable sequence.
 - `laskin.optimize`: `minimize` with Brent, Nelder-Mead, BFGS, SQP, linear programming and CMA-ES, all returning one `OptimizeResult`.
+- `laskin.geometry`: `Rotation` (quaternion, matrix, axis-angle and Z-Y'-X'' Euler angles, one active scalar-first convention), vectors, lines, planes, 2-D polygons, convex hull and smallest enclosing circle, and `SphericalRegion` for caps and great-circle polygons on the unit sphere with union, intersection, difference, complement, area, boundary length, point test and distance to boundary.
+- `laskin.interpolate`: linear, cubic spline, Akima, Lagrange, Hermite with any number of derivatives, bilinear, bicubic and trilinear interpolators. Points outside the data raise `ValueError` unless `extrapolate=True`.
+- `laskin.integrate`: trapezoid, Simpson, Romberg, Gauss-Legendre, adaptive Gauss-Kronrod and Lebedev rules on the sphere, each returning a value and an error estimate.
+- `laskin.special`: gamma, beta, error functions, Bessel functions, Legendre and fully normalized associated Legendre functions (stable to degree and order 360), Jacobi elliptic functions, and Legendre and Carlson elliptic integrals. Elliptic functions take the parameter `m = k**2`. Gamma, the error functions and the associated Legendre functions accept `Gradient` and `Hessian`.
 - `laskin.errors`: `LaskinError` and its subclasses. Failures raise these errors, and results are never silently NaN.
 
 ## Quick start
@@ -95,6 +99,27 @@ res = fit.least_squares(
 res.x, res.covariance, res.rms  # estimate, its 6x6 covariance, residual RMS (m)
 ```
 
+## Example: sensor coverage on the sphere
+
+Footprints combine with set operations, and `area` is in steradians. `tests/integration/test_sensor_coverage.py` checks a five-footprint union against a seeded Monte Carlo estimate.
+
+```python
+import numpy as np
+from laskin.geometry import SphericalRegion
+
+def unit(lon_deg, lat_deg):
+    lon, lat = np.radians([lon_deg, lat_deg])
+    return np.array([np.cos(lat) * np.cos(lon), np.cos(lat) * np.sin(lon), np.sin(lat)])
+
+polar = SphericalRegion.cap(unit(0, 90), np.radians(25), max_error=1e-4)
+seam = SphericalRegion.cap(unit(180, 55), np.radians(20), max_error=1e-4)  # crosses 180 deg
+swath = SphericalRegion.polygon([unit(160, 20), unit(-160, 20), unit(-160, 45), unit(160, 45)])
+
+coverage = polar.union(seam).union(swath)
+coverage.area                      # sr
+coverage.contains(unit(179, 40))   # True
+```
+
 ## Development
 
 Install the dependencies from `requirements.txt`, or use the `dev` extra:
@@ -108,8 +133,9 @@ Run the checks with `pytest`, `ruff check .` and `mypy`.
 ### Hipparchus reference data
 
 `tests/reference/data/*.json` holds results computed with Hipparchus 5.0: linear algebra, derivatives,
-root finding, ODEs and events (v0.1), and least squares and curve fitting, Kalman filters and
-smoother, statistics and optimization (v0.2). Each file records the Hipparchus version, algorithm,
+root finding, ODEs and events (v0.1), least squares and curve fitting, Kalman filters and
+smoother, statistics and optimization (v0.2), and rotations, spherical regions, interpolation,
+quadrature and special functions (v0.3). Each file records the Hipparchus version, algorithm,
 settings, tolerance and explained differences. The tests in `tests/reference/` skip when a file is
 absent, and the normal test suite does not need Java. To regenerate the data, run
 `tests/reference/generator/run.sh` (Java 16 or newer; it downloads the Hipparchus jars on first use).
@@ -118,6 +144,13 @@ Known difference: the full unscented-filter comparison is an expected failure. L
 points from an eigendecomposition factor and Hipparchus from the Cholesky factor, so with a
 nonlinear measurement the results differ by about 1e-4 relative. This is accepted and kept on purpose;
 the strict expected-failure test `test_unscented_filter_matches_hipparchus` documents it.
+
+Known differences in the v0.3 data, each recorded in the JSON file: Hipparchus
+`LegendreEllipticIntegral.bigK(m)` is wrong for `m < 0` (it gives `pi/4` at `m = -2`; Laskin and
+mpmath give 1.17142), so `ellipk` is compared for `0 <= m < 1` only. Akima end slopes differ between
+SciPy and Hipparchus, so Akima is compared on interior intervals only. The cubic spline (natural in
+Hipparchus, not-a-knot in Laskin) and the bicubic interpolator (finite-difference derivatives in
+Hipparchus) are not compared.
 
 ## Changelog
 

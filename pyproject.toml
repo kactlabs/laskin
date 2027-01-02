@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "laskin"
-version = "0.2.0"
+version = "0.3.0"
 description = "Flight-dynamics numerics: derivatives, linear algebra, root finding and ODE solving."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -13,7 +13,7 @@ license-files = ["LICENSE", "NOTICE"]
 authors = [{ name = "kactlabs" }]
 dependencies = [
     "numpy",
-    "scipy",
+    "scipy>=1.15",
 ]
 
 [project.optional-dependencies]

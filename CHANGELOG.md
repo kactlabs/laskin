@@ -7,6 +7,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] - 2027-01-02
+
+### Added
+
+- `laskin.geometry.Rotation` with one documented convention: active rotations, scalar-first quaternions with `w >= 0`, `v' = R @ v`, and intrinsic Z-Y'-X'' Euler angles `(yaw, pitch, roll)`. Conversions to and from quaternion, matrix, axis-angle and Euler angles round-trip within 1e-12 rad away from gimbal lock.
+- Euclidean geometry in `laskin.geometry`: `dot`, `cross`, `norm`, `normalize`, `project`, `angle_between`, `Line3D`, `Plane`, `Polygon2D`, `convex_hull`, `Circle` and `smallest_enclosing_circle`.
+- `laskin.geometry.SphericalRegion`, a great-circle binary space partitioning tree: `polygon` (with holes), `cap`, `half_space`, `empty`, `full`, `union`, `intersection`, `difference`, `complement`, `contains`, `area`, `boundary_length` and `distance_to_boundary`. Regions may contain a pole, cross the ±180° meridian, have holes or exceed a hemisphere. A cap boundary is an inscribed polygon within a caller-set `max_error` of the circle, and an unmodified cap keeps its exact area and point test. Areas satisfy `area(A) + area(B) = area(A ∪ B) + area(A ∩ B)` within 1e-9 sr, including cuts that pass very close to a vertex.
+- `laskin.interpolate` with `LinearInterpolator`, `CubicSplineInterpolator` (not-a-knot), `AkimaInterpolator`, `LagrangeInterpolator` (barycentric), `HermiteInterpolator` (any number of derivatives per sample), `BilinearInterpolator`, `BicubicInterpolator` and `TrilinearInterpolator`. Evaluation returns the stored sample exactly at a sample point, and a point outside the data raises `ValueError` unless `extrapolate=True`.
+- `laskin.integrate` quadrature with error estimates: `trapezoid`, `simpson`, `romberg`, `gauss_legendre`, `adaptive_gauss_kronrod`, `lebedev_rule` and `lebedev_integrate`. Every rule returns a `QuadratureResult` (`value`, `error`, `evaluations`). `romberg` and `adaptive_gauss_kronrod` raise `ConvergenceError` carrying the best estimate when the tolerance is not met.
+- Lebedev tables come from `scipy.integrate.lebedev_rule` (BSD-3-Clause, after R. Parrish's `getLebedevSphere`, also BSD-3-Clause), so the minimum SciPy version is now 1.15.
+- `laskin.special` wrappers around `scipy.special`: `gamma`, `gammaln`, `beta`, `betaln`, `erf`, `erfc`, `erfinv`, `erfcinv`, `bessel_j/y/i/k`, `legendre_p`, `assoc_legendre_p`, Jacobi `ellipj`, Legendre elliptic integrals `ellipk`, `ellipe`, `ellipkinc`, `ellipeinc`, and Carlson `carlson_rc/rd/rf/rg/rj`. Inputs broadcast, scalars return floats, and a domain error, pole or overflow raises `ValueError` instead of returning NaN or infinity.
+- Every elliptic function states its argument convention in its docstring: the Jacobi functions and Legendre integrals take the parameter `m = k**2`, not the modulus `k`, and Carlson forms take neither.
+- `assoc_legendre_pnorm(n, m, x)`: fully normalized associated Legendre functions (geodesy convention, no Condon-Shortley phase), own code with a recurrence on normalized values. Finite and accurate to degree and order 360 and beyond; the sectoral seed is rescaled so it does not underflow near the poles.
+- `gamma`, `gammaln`, `erf`, `erfc`, `erfinv`, `erfcinv`, `assoc_legendre_p` and `assoc_legendre_pnorm` accept `Gradient` and `Hessian` input (for the Legendre functions in `x`). A pole or overflow still raises `ValueError`. Derivatives of the Legendre functions at `x = ±1` are exact for order 0 and NaN for higher orders. Other special functions raise `TypeError` for derivative types.
+- Sensor-coverage integration test in `tests/integration/test_sensor_coverage.py`. It checks the union area of five overlapping footprints (caps over the pole and across the ±180° meridian, and two polygons) against a seeded 400 000-point Monte Carlo estimate, within 4 standard errors.
+- Hipparchus 5.0 reference data for rotations and spherical regions, interpolation, quadrature and special functions (`geometry.json`, `interp.json`, `quad.json`, `special.json`), written by the new `tests/reference/generator/GeometryReferenceGenerator.java`.
+
+### Changed
+
+- `scipy>=1.15` is now required, for the Lebedev tables.
+- `tests/reference/generator/run.sh` also downloads the Hipparchus `geometry` jar and runs the v0.3 generator.
+
+### Known differences
+
+- Hipparchus `LegendreEllipticIntegral.bigK(m)` disagrees with Laskin for `m < 0`: Hipparchus gives `pi/4` at `m = -2`, while Laskin and mpmath give 1.17142. The reference test compares `ellipk` for `0 <= m < 1` only.
+- Akima end slopes differ: SciPy extrapolates two extra slopes at each end, Hipparchus uses three-point differences. Akima is compared with Hipparchus on the interior intervals only.
+- The cubic spline is not compared with Hipparchus, which uses natural end conditions (Laskin uses not-a-knot). The bicubic interpolator is not compared either, because Hipparchus estimates grid derivatives by finite differences. Hipparchus `HermiteInterpolator` is one global polynomial, so only two-node data is compared with Laskin's piecewise interpolator.
+
 ## [0.2.0] - 2027-01-01
 
 ### Added
@@ -83,7 +111,8 @@ First release with functional code. It replaces the empty 0.0.1 placeholder. The
 
 - The `laskin.roots` and `laskin.ode` subpackages are empty in this release.
 
-[Unreleased]: https://github.com/kactlabs/laskin/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/kactlabs/laskin/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/kactlabs/laskin/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/kactlabs/laskin/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/kactlabs/laskin/compare/v0.0.2...v0.1.0
 [0.0.2]: https://github.com/kactlabs/laskin/releases/tag/v0.0.2

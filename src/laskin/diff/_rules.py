@@ -19,9 +19,10 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 import numpy as np
+import scipy.special as sp
 from numpy.typing import NDArray
 
-__all__ = ["COMPARISONS", "RULES", "Rule"]
+__all__ = ["ALL_RULES", "COMPARISONS", "RULES", "SPECIAL_RULES", "Rule"]
 
 Array = NDArray[np.float64]
 Fn = Callable[..., Array]
@@ -104,6 +105,38 @@ def _atan2_dab(a: Array, b: Array, y: Array) -> Array:
 
 def _atan2_dbb(a: Array, b: Array, y: Array) -> Array:
     return np.asarray(2.0 * a * b / (a * a + b * b) ** 2, dtype=np.float64)
+
+
+_TWO_OVER_SQRT_PI = 2.0 / np.sqrt(np.pi)
+_HALF_SQRT_PI = 0.5 * np.sqrt(np.pi)
+
+
+def _trigamma(x: Array) -> Array:
+    return np.asarray(sp.polygamma(1, x), dtype=np.float64)
+
+
+def _gamma_d(x: Array, y: Array) -> Array:
+    return np.asarray(y * sp.digamma(x), dtype=np.float64)
+
+
+def _gamma_d2(x: Array, y: Array) -> Array:
+    return np.asarray(y * (sp.digamma(x) ** 2 + _trigamma(x)), dtype=np.float64)
+
+
+def _erf_d(x: Array, y: Array) -> Array:
+    return np.asarray(_TWO_OVER_SQRT_PI * np.exp(-x * x), dtype=np.float64)
+
+
+def _erf_d2(x: Array, y: Array) -> Array:
+    return np.asarray(-2.0 * x * _erf_d(x, y), dtype=np.float64)
+
+
+def _erfinv_d(x: Array, y: Array) -> Array:
+    return np.asarray(_HALF_SQRT_PI * np.exp(y * y), dtype=np.float64)
+
+
+def _erfinv_d2(x: Array, y: Array) -> Array:
+    return np.asarray(2.0 * y * _erfinv_d(x, y) ** 2, dtype=np.float64)
 
 
 RULES: dict[np.ufunc, Rule] = {
@@ -190,6 +223,19 @@ RULES: dict[np.ufunc, Rule] = {
     ),
 }
 
+#: Rules for ``scipy.special`` ufuncs (Requirement 14.3). Poles and domain edges give
+#: non-finite derivatives. Kept apart from :data:`RULES`, which holds NumPy ufuncs.
+SPECIAL_RULES: dict[np.ufunc, Rule] = {
+    sp.gamma: _u(sp.gamma, _gamma_d, _gamma_d2),
+    sp.gammaln: _u(sp.gammaln, lambda x, y: np.asarray(sp.digamma(x)), lambda x, y: _trigamma(x)),
+    sp.erf: _u(sp.erf, _erf_d, _erf_d2),
+    sp.erfc: _u(sp.erfc, lambda x, y: -_erf_d(x, y), lambda x, y: -_erf_d2(x, y)),
+    sp.erfinv: _u(sp.erfinv, _erfinv_d, _erfinv_d2),
+    # erfcinv(x) = erfinv(1 - x): the first derivative changes sign, the second does not.
+    sp.erfcinv: _u(sp.erfcinv, lambda x, y: -_erfinv_d(x, y), _erfinv_d2),
+}
+#: Every ufunc that ``Gradient`` and ``Hessian`` dispatch on.
+ALL_RULES: dict[np.ufunc, Rule] = {**RULES, **SPECIAL_RULES}
 # Ufuncs that use values only and return plain arrays (Requirement 2.3).
 COMPARISONS: frozenset[np.ufunc] = frozenset(
     {

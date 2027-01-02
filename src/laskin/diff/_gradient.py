@@ -8,7 +8,7 @@ from typing import Any, cast
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
-from laskin.diff._rules import COMPARISONS, RULES, Rule
+from laskin.diff._rules import ALL_RULES, COMPARISONS, Rule
 from laskin.errors import DimensionError
 
 __all__ = ["Gradient"]
@@ -30,7 +30,7 @@ class Gradient:
 
     Supported: indexing and slicing, broadcasting, the operators ``+ - * / ** @``,
     comparisons (on values only), and the NumPy ufuncs listed in
-    :data:`laskin.diff._rules.RULES`. A plain array or scalar combined with a
+    :data:`laskin.diff._rules.ALL_RULES`. A plain array or scalar combined with a
     ``Gradient`` is a constant. Other NumPy functions raise :class:`TypeError`, so
     derivatives are never dropped silently.
 
@@ -173,7 +173,7 @@ class Gradient:
             return _matmul(*inputs)
         if ufunc in COMPARISONS:
             return ufunc(*(x.value if isinstance(x, Gradient) else x for x in inputs))
-        rule = RULES.get(ufunc)
+        rule = ALL_RULES.get(ufunc)
         if rule is None or rule.nin != len(inputs):
             return NotImplemented
         return _apply_rule(rule, inputs)

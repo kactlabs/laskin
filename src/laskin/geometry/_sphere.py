@@ -36,6 +36,8 @@ _UNIT_TOL = 1e-9
 # Smallest cross-product length of two neighbouring polygon vertices.
 _EDGE_TOL = 1e-12
 _MAX_CAP_VERTICES = 1 << 22
+# Smallest mean vertex length for a cell to be fanned about its vertex sum.
+_FAN_MIN = 1e-3
 
 
 @dataclass(frozen=True)
@@ -359,12 +361,30 @@ def _leaf_cells(root: _Node) -> Iterator[tuple[bool, _Array]]:
 
 
 def _cell_excess(ring: _Array) -> float:
-    """Area of a convex spherical polygon by the Gauss-Bonnet theorem.
+    """Area of a convex spherical polygon.
 
-    The area is ``2 pi + sum(angle - pi)``. Every interior angle of a convex polygon lies
-    in ``[0, pi]``, so the absolute value of the signed angle is used, which keeps a
-    straight vertex (``pi``) or a needle (``0``) stable under rounding.
+    A cell that lies well inside a hemisphere is split into triangles that share an
+    interior point, and each triangle area comes from the arctangent formula of Van
+    Oosterom and Strackee. Every term is well conditioned, including triangles on a very
+    short edge, so rounding in the vertices moves the area by about the same amount.
+    A cell near a full hemisphere has no reliable interior point from its vertices and
+    uses the Gauss-Bonnet theorem instead: ``2 pi`` minus the turning angles at the
+    vertices. Every turn of a convex polygon lies in ``[0, pi]``, so the absolute value
+    of the signed angle is used, which keeps a straight vertex or a needle stable.
     """
+    total = ring.sum(axis=0)
+    length = float(np.linalg.norm(total))
+    if length > _FAN_MIN * ring.shape[0]:
+        centre = total / length
+        nxt = np.roll(ring, -1, axis=0)
+        numerator = np.abs(np.einsum("j,ij->i", centre, np.cross(ring, nxt)))
+        denominator = (
+            1.0
+            + ring @ centre
+            + nxt @ centre
+            + np.einsum("ij,ij->i", ring, nxt)
+        )
+        return 2.0 * float(np.sum(np.arctan2(numerator, denominator)))
     prev = np.roll(ring, 1, axis=0)
     nxt = np.roll(ring, -1, axis=0)
     t1 = prev - np.einsum("ij,ij->i", prev, ring)[:, None] * ring
