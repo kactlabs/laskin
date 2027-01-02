@@ -32,3 +32,5 @@ jobs:
         run: python -m mypy --strict
       - name: pytest with coverage
         run: python -m pytest
+      - name: Run the perigee example
+        run: python examples/perigee.py

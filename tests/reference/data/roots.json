@@ -1,0 +1,17 @@
+{
+  "hipparchus_version": "5.0",
+  "algorithm": "BrentSolver, BisectionSolver, SecantSolver, NewtonRaphsonSolver",
+  "settings": {"absolute_accuracy": 1e-12, "max_evaluations": 200, "newton_start": "midpoint of bracket", "secant_starts": "bracket ends"},
+  "tolerance": {"abs": 1e-10},
+  "differences": ["Only the root is compared. Iteration counts and evaluation counts differ between the libraries.", "Both roots are simple, so any converged solver lands within the tolerance of the true root."],
+  "cases": [
+    {"function": 0, "expression": "x^3 - 2x - 5", "method": "brent", "bracket": [2.0, 3.0], "root": 2.0945514815423265, "residual": -8.881784197001252E-16},
+    {"function": 0, "expression": "x^3 - 2x - 5", "method": "bisection", "bracket": [2.0, 3.0], "root": 2.0945514815425668, "residual": 2.682298827494378E-12},
+    {"function": 0, "expression": "x^3 - 2x - 5", "method": "secant", "bracket": [2.0, 3.0], "root": 2.0945514815423265, "residual": -8.881784197001252E-16},
+    {"function": 0, "expression": "x^3 - 2x - 5", "method": "newton", "bracket": [2.0, 3.0], "root": 2.0945514815423265, "residual": -8.881784197001252E-16},
+    {"function": 1, "expression": "cos(x) - x", "method": "brent", "bracket": [0.0, 1.0], "root": 0.7390851332151606, "residual": 1.1102230246251565E-16},
+    {"function": 1, "expression": "cos(x) - x", "method": "bisection", "bracket": [0.0, 1.0], "root": 0.7390851332152124, "residual": -8.659739592076221E-14},
+    {"function": 1, "expression": "cos(x) - x", "method": "secant", "bracket": [0.0, 1.0], "root": 0.7390851332151607, "residual": 0.0},
+    {"function": 1, "expression": "cos(x) - x", "method": "newton", "bracket": [0.0, 1.0], "root": 0.7390851332151607, "residual": 0.0}
+  ]
+}

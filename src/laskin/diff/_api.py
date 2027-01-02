@@ -32,12 +32,13 @@ def variables(x: ArrayLike, order: int = 1) -> Gradient | Hessian:
     ``x.ravel()[k]``. The result has the shape of ``x`` and ``x.size`` parameters.
 
     Args:
-        x: Point at which derivatives are taken. Must not be empty.
+        x: Point at which derivatives are taken, in the units of the function that uses it.
+            Any non-empty shape.
         order: ``1`` for a :class:`Gradient`, ``2`` for a :class:`Hessian`.
 
     Returns:
         A ``Gradient`` (``order=1``) or ``Hessian`` (``order=2``) with identity first
-        derivatives and zero second derivatives.
+        derivatives and zero second derivatives. Its ``deriv`` has shape ``x.shape + (x.size,)``.
 
     Raises:
         ValueError: If ``order`` is not 1 or 2, or ``x`` is empty.
@@ -46,6 +47,9 @@ def variables(x: ArrayLike, order: int = 1) -> Gradient | Hessian:
         >>> variables([1.0, 2.0]).deriv
         array([[1., 0.],
                [0., 1.]])
+
+    Reference:
+        Griewank and Walther, Evaluating Derivatives, 2nd ed., chapter 3 (forward mode).
     """
     if isinstance(order, bool) or not isinstance(order, int) or order not in (1, 2):
         raise ValueError(f"order must be 1 or 2, got {order!r}")
@@ -71,15 +75,23 @@ def gradient(f: Callable[[Any], Any], x: ArrayLike) -> Array:
 
     Args:
         f: Function of one array argument returning a scalar (0-d) result.
-        x: Point of evaluation. Parameters follow the flattened order of
-            :func:`variables`.
+        x: Point of evaluation, in the units of ``f``'s argument. Parameters follow the
+            flattened order of :func:`variables`.
 
     Returns:
-        Array of shape ``(n,)`` with ``n = x.size``. A function that does not depend
-        on ``x`` (plain output) gives zeros.
+        Array of shape ``(n,)`` with ``n = x.size``, in units of ``f`` per unit of ``x``. A
+        function that does not depend on ``x`` (plain output) gives zeros.
 
     Raises:
         DimensionError: If ``f`` does not return a scalar.
+
+    Example:
+        >>> import laskin as lk
+        >>> gradient(lambda p: lk.dot(p, p), [1.0, 2.0])
+        array([2., 4.])
+
+    Reference:
+        Griewank and Walther, Evaluating Derivatives, 2nd ed., section 3.1.
     """
     out, n = _evaluate(f, x, 1)
     value = _out_value(out)
@@ -95,16 +107,26 @@ def jacobian(f: Callable[[Any], Any], x: ArrayLike) -> Array:
 
     Args:
         f: Function of one array argument returning a 1-D result of length ``m``.
-        x: Point of evaluation. Parameters follow the flattened order of
-            :func:`variables`.
+        x: Point of evaluation, in the units of ``f``'s argument. Parameters follow the
+            flattened order of :func:`variables`.
 
     Returns:
-        Array of shape ``(m, n)`` with ``n = x.size``. A function that does not depend
-        on ``x`` (plain output) gives zeros.
+        Array of shape ``(m, n)`` with ``n = x.size``, in units of ``f`` per unit of ``x``. A
+        function that does not depend on ``x`` (plain output) gives zeros.
 
     Raises:
         DimensionError: If ``f`` does not return a 1-D result. Use :func:`gradient`
             for scalar functions.
+
+    Example:
+        >>> import laskin as lk
+        >>> jacobian(lambda p: lk.concat([p * 2.0, p[:1] * p[1:]]), [1.0, 3.0])
+        array([[2., 0.],
+               [0., 2.],
+               [3., 1.]])
+
+    Reference:
+        Griewank and Walther, Evaluating Derivatives, 2nd ed., section 3.1.
     """
     out, n = _evaluate(f, x, 1)
     value = _out_value(out)
@@ -124,15 +146,25 @@ def hessian(f: Callable[[Any], Any], x: ArrayLike) -> Array:
 
     Args:
         f: Function of one array argument returning a scalar (0-d) result.
-        x: Point of evaluation. Parameters follow the flattened order of
-            :func:`variables`.
+        x: Point of evaluation, in the units of ``f``'s argument. Parameters follow the
+            flattened order of :func:`variables`.
 
     Returns:
-        Symmetric array of shape ``(n, n)`` with ``n = x.size``. A function that does
-        not depend on ``x``, or depends on it only linearly, gives zeros.
+        Symmetric array of shape ``(n, n)`` with ``n = x.size``, in units of ``f`` per unit of
+        ``x`` squared. A function that does not depend on ``x``, or depends on it only
+        linearly, gives zeros.
 
     Raises:
         DimensionError: If ``f`` does not return a scalar.
+
+    Example:
+        >>> import laskin as lk
+        >>> hessian(lambda p: lk.dot(p, p), [1.0, 2.0])
+        array([[2., 0.],
+               [0., 2.]])
+
+    Reference:
+        Griewank and Walther, Evaluating Derivatives, 2nd ed., section 3.4.
     """
     out, n = _evaluate(f, x, 2)
     value = _out_value(out)

@@ -70,14 +70,54 @@ def _shape(x: Any) -> tuple[int, ...]:
 
 
 # ---------------------------------------------------------------- elementary
+# name: (example argument, expected repr of float result, reference, unit note)
+_UNARY_DOCS: dict[str, tuple[str, str, str, str]] = {
+    "sin": ("0.0", "0.0", "DLMF section 4.14", "``x`` in radians; result dimensionless."),
+    "cos": ("0.0", "1.0", "DLMF section 4.14", "``x`` in radians; result dimensionless."),
+    "tan": ("0.0", "0.0", "DLMF section 4.14", "``x`` in radians; result dimensionless."),
+    "arcsin": ("0.0", "0.0", "DLMF section 4.23", "``x`` dimensionless; result in radians."),
+    "arccos": ("1.0", "0.0", "DLMF section 4.23", "``x`` dimensionless; result in radians."),
+    "arctan": ("0.0", "0.0", "DLMF section 4.23", "``x`` dimensionless; result in radians."),
+    "sinh": ("0.0", "0.0", "DLMF section 4.28", "``x`` and result dimensionless."),
+    "cosh": ("0.0", "1.0", "DLMF section 4.28", "``x`` and result dimensionless."),
+    "tanh": ("0.0", "0.0", "DLMF section 4.28", "``x`` and result dimensionless."),
+    "arcsinh": ("0.0", "0.0", "DLMF section 4.37", "``x`` and result dimensionless."),
+    "arccosh": ("1.0", "0.0", "DLMF section 4.37", "``x`` and result dimensionless."),
+    "arctanh": ("0.0", "0.0", "DLMF section 4.37", "``x`` and result dimensionless."),
+    "sqrt": ("4.0", "2.0", "DLMF section 4.2", "Result in the square root of the unit of ``x``."),
+    "exp": ("0.0", "1.0", "DLMF section 4.2", "``x`` and result dimensionless."),
+    "log": ("1.0", "0.0", "DLMF section 4.2", "``x`` and result dimensionless."),
+    "square": ("3.0", "9.0", "NumPy ``square``", "Result in the square of the unit of ``x``."),
+    "absolute": ("-2.0", "2.0", "NumPy ``absolute``", "Result in the unit of ``x``."),
+}
+
+
 def _unary(ufunc: np.ufunc, name: str) -> Callable[[Any], Any]:
     def fn(x: Any) -> Any:
         return ufunc(x)
 
+    arg, out, ref, unit = _UNARY_DOCS[name]
     fn.__name__ = fn.__qualname__ = name
-    fn.__doc__ = (
-        f"Elementwise ``numpy.{ufunc.__name__}``. Accepts plain input and derivative types."
-    )
+    fn.__doc__ = f"""Elementwise ``numpy.{ufunc.__name__}`` for plain and derivative input.
+
+Args:
+    x: Scalar or array of any shape, plain or derivative type. {unit}
+
+Returns:
+    Result with the shape and kind (plain, ``Gradient`` or ``Hessian``) of ``x``.
+
+Raises:
+    Nothing is raised. Input outside the domain gives NaN or inf with a NumPy
+    ``RuntimeWarning``, as in NumPy.
+
+Example:
+    >>> import laskin as lk
+    >>> float(lk.{name}({arg}))
+    {out}
+
+Reference:
+    {ref}.
+"""
     return fn
 
 
@@ -101,7 +141,26 @@ absolute = _unary(np.absolute, "absolute")
 
 
 def arctan2(y: Any, x: Any) -> Any:
-    """Elementwise ``numpy.arctan2(y, x)``. Accepts plain input and derivative types."""
+    """Elementwise four-quadrant arctangent of ``y / x``. Accepts plain input and derivative types.
+
+    Args:
+        y: Ordinate (any unit, same unit as ``x``). Scalar or array, plain or derivative type.
+        x: Abscissa. Broadcast against ``y``.
+
+    Returns:
+        Angle in radians in ``[-pi, pi]``, with the broadcast shape of ``y`` and ``x``.
+
+    Raises:
+        Nothing for valid input. ``arctan2(0, 0)`` is 0 with a zero derivative as in NumPy.
+
+    Example:
+        >>> import laskin as lk
+        >>> round(float(lk.arctan2(1.0, 1.0)), 6)
+        0.785398
+
+    Reference:
+        NumPy ``arctan2``; DLMF section 4.24 (inverse trigonometric functions).
+    """
     return np.arctan2(y, x)
 
 
@@ -113,16 +172,24 @@ def norm(x: Any, axis: int | None = None) -> Any:
     """Euclidean norm.
 
     Args:
-        x: Plain array or derivative type.
+        x: Plain array or derivative type, any shape and unit.
         axis: ``None`` for the norm of all elements, or the last axis (``-1``).
 
     Returns:
-        The norm, of the same kind as ``x``.
+        The norm in the unit of ``x``, of the same kind as ``x``. Shape ``()`` for
+        ``axis=None``, otherwise the shape of ``x`` without its last axis. The derivative is
+        not finite at ``x = 0``, as for ``sqrt`` at 0.
 
     Raises:
         ValueError: If ``axis`` is neither ``None`` nor the last axis.
 
-    The derivative is not finite at ``x = 0``, as for ``sqrt`` at 0.
+    Example:
+        >>> import laskin as lk
+        >>> float(lk.norm([3.0, 4.0]))
+        5.0
+
+    Reference:
+        Golub and Van Loan, Matrix Computations, 4th ed., section 2.2.
     """
     if not _is_derivative(x):
         x = np.asarray(x, dtype=np.float64)
@@ -140,9 +207,25 @@ def norm(x: Any, axis: int | None = None) -> Any:
 def dot(a: Any, b: Any) -> Any:
     """Matrix product of 1-D and 2-D operands (same as ``a @ b``).
 
+    Args:
+        a: Array of shape ``(n,)`` or ``(m, n)``. Plain or derivative type.
+        b: Array of shape ``(n,)`` or ``(n, p)``. Plain or derivative type.
+
+    Returns:
+        Scalar for two vectors, otherwise shape ``(m,)``, ``(p,)`` or ``(m, p)``. The unit is
+        the product of the units of ``a`` and ``b``.
+
     Raises:
         ValueError: If an operand is not 1-D or 2-D.
         DimensionError: If the inner dimensions differ.
+
+    Example:
+        >>> import laskin as lk
+        >>> float(lk.dot([1.0, 2.0, 3.0], [4.0, 5.0, 6.0]))
+        32.0
+
+    Reference:
+        Golub and Van Loan, Matrix Computations, 4th ed., section 1.1.
     """
     sa, sb = _shape(a), _shape(b)
     if not (1 <= len(sa) <= 2 and 1 <= len(sb) <= 2):
@@ -157,8 +240,23 @@ def dot(a: Any, b: Any) -> Any:
 def cross(a: Any, b: Any) -> Any:
     """Cross product of two 3-vectors.
 
+    Args:
+        a: Vector of shape ``(3,)``. Plain or derivative type.
+        b: Vector of shape ``(3,)``. Plain or derivative type.
+
+    Returns:
+        Vector of shape ``(3,)``, perpendicular to both inputs, in the product of their units.
+
     Raises:
         DimensionError: If an operand does not have shape ``(3,)``.
+
+    Example:
+        >>> import laskin as lk
+        >>> lk.cross([1.0, 0.0, 0.0], [0.0, 1.0, 0.0])
+        array([0., 0., 1.])
+
+    Reference:
+        Vallado, Fundamentals of Astrodynamics and Applications, 4th ed., appendix C.
     """
     for v in (a, b):
         if _shape(v) != (3,):
@@ -181,10 +279,27 @@ def concat(parts: Sequence[ArrayLike | Any], axis: int = 0) -> Any:
     Plain parts are constants when mixed with derivative parts. Use this instead of
     ``np.concatenate``, which raises ``TypeError`` for derivative types.
 
+    Args:
+        parts: Non-empty sequence of arrays with at least one dimension. Shapes must agree
+            except along ``axis``. Plain or one derivative type.
+        axis: Existing axis to join along.
+
+    Returns:
+        Array whose length along ``axis`` is the sum of the parts. Same kind as the
+        derivative parts, or plain if there are none.
+
     Raises:
         ValueError: If ``parts`` is empty or a part is 0-D.
         DimensionError: If the shapes differ outside ``axis``.
         TypeError: If the parts use more than one derivative type.
+
+    Example:
+        >>> import laskin as lk
+        >>> lk.concat([[1.0, 2.0], [3.0]])
+        array([1., 2., 3.])
+
+    Reference:
+        NumPy ``concatenate``.
     """
     if len(parts) == 0:
         raise ValueError("concat needs at least one array")

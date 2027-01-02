@@ -125,7 +125,7 @@ def solve(a: Any, b: Any) -> Any:
     Args:
         a: Square matrix of shape ``(m, m)``. Plain array, ``Gradient`` or ``Hessian``.
         b: Right-hand side of shape ``(m,)`` or ``(m, r)``. Plain array, or the same
-            derivative type as ``a``.
+            derivative type as ``a``. The unit of ``x`` is the unit of ``b`` over that of ``a``.
 
     Returns:
         ``x`` with the shape of ``b``. A plain NumPy array when both inputs are plain,
@@ -143,6 +143,10 @@ def solve(a: Any, b: Any) -> Any:
     Example:
         >>> solve([[2.0, 0.0], [0.0, 4.0]], [2.0, 4.0])
         array([1., 1.])
+
+    Reference:
+        Golub and Van Loan, Matrix Computations, 4th ed., section 3.2. Derivative rules:
+        Giles, An extended collection of matrix derivative results, 2008.
     """
     oa, ob = _Operand(a, "solve a"), _Operand(b, "solve b")
     order, n = _order_and_n(oa, ob, context="solve")
@@ -182,17 +186,26 @@ def inv(a: Any) -> Any:
     """Inverse of a square matrix.
 
     Args:
-        a: Square matrix. Plain array, ``Gradient`` or ``Hessian``.
+        a: Square matrix of shape ``(n, n)``. Plain array, ``Gradient`` or ``Hessian``.
 
     Returns:
-        ``a^-1``, a plain array for plain input, otherwise the same derivative type
-        as ``a``.
+        ``a^-1`` of shape ``(n, n)``, in the reciprocal unit of ``a``. A plain array for plain
+        input, otherwise the same derivative type as ``a``.
 
     Raises:
         SingularMatrixError: If ``a`` is singular to working precision.
         DimensionError: If ``a`` is not a non-empty square matrix.
         TypeError: If a derivative type is combined with complex values.
         ValueError: If ``a`` contains non-finite values.
+
+    Example:
+        >>> inv([[2.0, 0.0], [0.0, 4.0]])
+        array([[0.5 , 0.  ],
+               [0.  , 0.25]])
+
+    Reference:
+        Golub and Van Loan, Matrix Computations, 4th ed., section 3.2. Derivative rules:
+        Giles, An extended collection of matrix derivative results, 2008.
     """
     m = _check_square(_Operand(a, "inv").value, "inv")
     try:
@@ -212,12 +225,12 @@ def det(a: ArrayLike | Gradient | Hessian) -> Any:
     """Determinant of a square matrix.
 
     Args:
-        a: Square matrix. Plain array, ``Gradient`` or ``Hessian``.
+        a: Square matrix of shape ``(n, n)``. Plain array, ``Gradient`` or ``Hessian``.
 
     Returns:
         A float (or complex) for plain input, otherwise a 0-d ``Gradient`` or
-        ``Hessian``. A singular plain matrix gives a determinant of zero or
-        rounding size.
+        ``Hessian``. The unit is the unit of ``a`` to the power ``n``. A singular plain
+        matrix gives a determinant of zero or rounding size.
 
     Raises:
         SingularMatrixError: For derivative input that is singular to working
@@ -225,6 +238,14 @@ def det(a: ArrayLike | Gradient | Hessian) -> Any:
         DimensionError: If ``a`` is not a non-empty square matrix.
         TypeError: If a derivative type is combined with complex values.
         ValueError: If ``a`` contains non-finite values.
+
+    Example:
+        >>> det([[2.0, 0.0], [0.0, 4.0]])
+        8.0
+
+    Reference:
+        Golub and Van Loan, Matrix Computations, 4th ed., section 3.2. Derivative rules:
+        Giles, An extended collection of matrix derivative results, 2008.
     """
     oa = _Operand(a, "det a")
     _check_real((oa,), oa.order, "det")

@@ -14,18 +14,26 @@ def polynomial_roots(coefficients: ArrayLike) -> NDArray[np.complex128]:
     """All roots of a polynomial, as eigenvalues of its companion matrix.
 
     Args:
-        coefficients: Real or complex coefficients, highest degree first
+        coefficients: Real or complex coefficients of shape ``(n + 1,)``, highest degree first
             (``[a_n, ..., a_1, a_0]``). Leading zeros are ignored and trailing zeros
             give roots at zero.
 
     Returns:
         Complex array of the ``n`` roots (empty for a non-zero constant), ordered by
-        real part, then imaginary part.
+        real part, then imaginary part. Roots are in the unit of the variable.
 
     Raises:
         ValueError: If the coefficients are not a non-empty 1-D finite array, or are
             all zero.
         ConvergenceError: If the eigenvalue computation fails.
+
+    Example:
+        >>> polynomial_roots([1.0, 0.0, -1.0])
+        array([-1.+0.j,  1.+0.j])
+
+    Reference:
+        Edelman and Murakami, Polynomial roots from companion matrix eigenvalues,
+        Math. Comp. 64(210), 1995.
     """
     coeffs = np.asarray(coefficients)
     if coeffs.ndim != 1 or coeffs.size == 0:

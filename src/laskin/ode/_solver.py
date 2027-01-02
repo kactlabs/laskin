@@ -225,6 +225,32 @@ class _ExplicitRK:
         derivatives of the final state. The step size is controlled from values only unless
         ``derivative_error_control`` is true, so the values match a plain run exactly.
 
+        Args:
+            rhs: Function ``rhs(t, y)`` returning ``dy/dt`` with the shape of ``y``, in
+                state units per second.
+            t_span: ``(t0, t1)`` in seconds.
+            y0: Initial state of shape ``(n,)`` in SI units (angles in radians). A plain
+                array, ``Gradient`` or ``Hessian``.
+            events: Event functions to watch, each an :class:`Event`.
+            dense: If true, the result carries a dense solution ``sol`` valid on the span.
+
+        Returns:
+            An :class:`ODEResult` with the final time ``t`` (s), final state ``y`` of shape
+            ``(n,)``, ``sol`` (or ``None``), the event records and ``status``.
+
+        Example:
+            >>> import numpy as np
+            >>> from laskin.ode import DormandPrince853
+            >>> res = DormandPrince853(rtol=1e-10, atol=1e-12).solve(
+            ...     lambda t, y: -y, (0.0, 1.0), np.array([1.0])
+            ... )
+            >>> bool(abs(res.y[0] - np.exp(-1.0)) < 1e-9)
+            True
+
+        Reference:
+            Hairer, Norsett and Wanner, Solving Ordinary Differential Equations I, 2nd ed.,
+            sections II.2 and II.5. Event location follows Hipparchus ``EventHandler``.
+
         Raises:
             TypeError: If ``y0`` is a plain array but ``rhs`` returns a derivative type.
             NotImplementedError: If ``events`` is used with a ``Hessian`` state. Raised

@@ -1,0 +1,15 @@
+{
+  "hipparchus_version": "5.0",
+  "algorithm": "ClassicalRungeKuttaIntegrator, DormandPrince54Integrator, DormandPrince853Integrator, ODEEventDetector",
+  "settings": {"mu_m3_s2": 3.986004418e14, "kepler": "perigee start, a = 7e6 m, e = 0.1, 10 orbits", "adaptive": "Hipparchus constructor (minStep, maxStep, absTol, relTol)", "event_threshold_s": 1e-12, "event_solver": "BracketingNthOrderBrentSolver order 5"},
+  "tolerance": {"note": "see the tolerance of each case"},
+  "differences": ["Adaptive step-size control differs between Hipparchus and Laskin, so final states agree to the solver accuracy, not to rounding. Case tolerances reflect that.", "The fixed-step RK4 case uses the same algorithm and step, so it agrees to rounding.", "Event times are compared to 1e-9 s. Each library locates the root inside its own time tolerance."],
+  "cases": [
+    {"label": "oscillator, fixed step 0.01", "method": "rk4", "t0": 0.0, "t1": 10.0, "y0": [1.0, 0.0], "y1": [-0.8390715295238691, 0.5440211101865294], "tolerance": {"abs": [1e-11, 1e-11]}},
+    {"label": "oscillator, rtol 1e-12 atol 1e-12", "method": "dp853", "t0": 0.0, "t1": 10.0, "y0": [1.0, 0.0], "y1": [-0.8390715290772451, 0.5440211108879331], "tolerance": {"abs": [1e-9, 1e-9]}},
+    {"label": "oscillator, rtol 1e-9 atol 1e-9", "method": "dp54", "t0": 0.0, "t1": 10.0, "y0": [1.0, 0.0], "y1": [-0.8390715253974019, 0.5440211090756568], "tolerance": {"abs": [1e-6, 1e-6]}},
+    {"label": "Kepler a=7000 km e=0.1, 10 orbits", "method": "dp853", "t0": 0.0, "t1": 58285.16637686015, "y0": [6300000.0, 0.0, 0.0, 0.0, 8342.475803771202, 0.0], "y1": [6300000.000014762, 4.7998431546147913E-4, 0.0, -7.201089999853139E-7, 8342.475803740137, 0.0], "tolerance": {"abs": [0.05, 0.05, 0.05, 1e-4, 1e-4, 1e-4]}},
+    {"label": "ball impact, stop", "method": "dp853", "kind": "event_stop", "y0": [10.0, 1.0], "g": 9.80665, "t_event": 1.5336945824554158, "t_end": 1.5336945824557602, "y_end": [-4.835687406057332E-12, -14.040405977039786], "tolerance": {"abs_time": 1e-9, "abs_state": 1e-8}},
+    {"label": "ball bounce, restitution 0.8", "method": "dp853", "kind": "event_reset", "y0": [10.0, 1.0], "g": 9.80665, "restitution": 0.8, "t1": 2.0, "event_times": [1.5336945824554158], "y1": [4.171511268911378, 6.659430758665527], "tolerance": {"abs_time": 1e-9, "abs_state": 1e-8}}
+  ]
+}

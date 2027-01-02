@@ -48,10 +48,16 @@ def _finite(lo: float, hi: float) -> st.SearchStrategy[float]:
 # --- Property 6 --------------------------------------------------------------------------
 
 
-def _analytic_crossings(w: float, phi: float, c: float, t0: float, t1: float) -> list[float]:
-    """Sorted times in ``(t0, t1)`` where ``sin(w t + phi) = c``."""
+def _analytic_crossings(
+    w: float, phi: float, c: float, t0: float, t1: float, margin: float = 0.0
+) -> list[float]:
+    """Sorted times in ``(t0, t1)`` where ``sin(w t + phi) = c``.
+
+    A positive ``margin`` widens the window on both sides, so crossings that sit on or just
+    outside an end of the span are returned too.
+    """
     a = math.asin(c)
-    lo, hi = min(t0, t1), max(t0, t1)
+    lo, hi = min(t0, t1) - margin, max(t0, t1) + margin
     out: list[float] = []
     k_lo = math.floor((w * lo + phi) / (2.0 * math.pi)) - 1
     k_hi = math.ceil((w * hi + phi) / (2.0 * math.pi)) + 1
@@ -92,8 +98,10 @@ def test_property_6_every_well_separated_event_is_found_once(
     """
     t1 = t0 + length
     expected = _analytic_crossings(w, phi, c, t0, t1)
-    # Keep crossings off the span ends, where the answer is decided by rounding.
-    assume(all(min(abs(t - t0), abs(t - t1)) > _EDGE for t in expected))
+    # Keep crossings off the span ends, where the answer is decided by rounding. The window
+    # is widened so a crossing exactly at an end (g zero to rounding there) is also excluded.
+    near = _analytic_crossings(w, phi, c, t0, t1, margin=_EDGE)
+    assume(all(min(abs(t - t0), abs(t - t1)) > _EDGE for t in near))
     a = math.asin(c)
     min_gap = min(math.pi - 2.0 * a, math.pi + 2.0 * a) / w
     event = Event(

@@ -189,16 +189,29 @@ def bisect(
 
     Args:
         f: Continuous scalar function.
-        a: One end of the interval.
+        a: One end of the interval, in the unit of the unknown.
         b: The other end of the interval.
-        xtol: Absolute tolerance on the bracket width (plus a few ulps of the root).
-        max_iter: Maximum number of bisection steps.
+        xtol: Absolute tolerance on the bracket width, in the unit of the unknown.
+        max_iter: Maximum number of iterations.
         side: ``LEFT`` returns the lower end of the final bracket, ``RIGHT`` the upper end,
             ``ANY`` the end with the smaller ``|f|``.
+
+    Returns:
+        A :class:`RootResult` with the root ``x`` (unit of the unknown), ``f(x)``, the final
+        ``bracket``, ``iterations`` and ``evaluations``.
 
     Raises:
         BracketError: ``f(a)`` and ``f(b)`` have the same sign.
         ConvergenceError: The tolerance was not met in ``max_iter`` iterations.
+        ValueError: On invalid arguments.
+
+    Example:
+        >>> import math
+        >>> round(bisect(lambda x: math.cos(x) - x, 0.0, 1.0).x, 9)
+        0.739085133
+
+    Reference:
+        Burden and Faires, Numerical Analysis, 10th ed., section 2.1.
     """
     return _solve(f, a, b, order=0, xtol=xtol, max_iter=max_iter, side=side)
 
@@ -215,7 +228,33 @@ def brent(
     """Find a root of ``f`` in ``[a, b]`` with Brent-style inverse quadratic interpolation.
 
     The bracket is kept valid throughout and bisection is used whenever interpolation makes
-    poor progress. Arguments, return value and exceptions are as for :func:`bisect`.
+    poor progress.
+
+    Args:
+        f: Continuous scalar function.
+        a: One end of the interval, in the unit of the unknown.
+        b: The other end of the interval.
+        xtol: Absolute tolerance on the bracket width, in the unit of the unknown.
+        max_iter: Maximum number of iterations.
+        side: ``LEFT`` returns the lower end of the final bracket, ``RIGHT`` the upper end,
+            ``ANY`` the end with the smaller ``|f|``.
+
+    Returns:
+        A :class:`RootResult` with the root ``x`` (unit of the unknown), ``f(x)``, the final
+        ``bracket``, ``iterations`` and ``evaluations``.
+
+    Raises:
+        BracketError: ``f(a)`` and ``f(b)`` have the same sign.
+        ConvergenceError: The tolerance was not met in ``max_iter`` iterations.
+        ValueError: On invalid arguments.
+
+    Example:
+        >>> import math
+        >>> round(brent(lambda x: math.cos(x) - x, 0.0, 1.0).x, 9)
+        0.739085133
+
+    Reference:
+        Brent, Algorithms for Minimization without Derivatives, 1973, chapter 4.
     """
     return _solve(f, a, b, order=3, xtol=xtol, max_iter=max_iter, side=side)
 
@@ -233,8 +272,33 @@ def bracketing_brent(
     """Find a root with bracketed inverse interpolation of up to ``order`` points.
 
     Args:
+        f: Continuous scalar function.
+        a: One end of the interval, in the unit of the unknown.
+        b: The other end of the interval.
+        xtol: Absolute tolerance on the bracket width, in the unit of the unknown.
+        max_iter: Maximum number of iterations.
         order: Number of most recent points used for inverse polynomial interpolation
-            (at least 2). The other arguments are as for :func:`bisect`.
+            (at least 2).
+        side: ``LEFT`` returns the lower end of the final bracket, ``RIGHT`` the upper end,
+            ``ANY`` the end with the smaller ``|f|``.
+
+    Returns:
+        A :class:`RootResult` with the root ``x`` (unit of the unknown), ``f(x)``, the final
+        ``bracket``, ``iterations`` and ``evaluations``.
+
+    Raises:
+        BracketError: ``f(a)`` and ``f(b)`` have the same sign.
+        ConvergenceError: The tolerance was not met in ``max_iter`` iterations.
+        ValueError: On invalid arguments.
+
+    Example:
+        >>> import math
+        >>> round(bracketing_brent(lambda x: math.cos(x) - x, 0.0, 1.0).x, 9)
+        0.739085133
+
+    Reference:
+        Hipparchus BracketingNthOrderBrentSolver; Brent, Algorithms for Minimization
+        without Derivatives, 1973.
     """
     if order < 2:
         raise ValueError("order must be at least 2")
@@ -254,11 +318,27 @@ def find_bracket(
     The search interval grows geometrically on both sides of ``x0`` and is clipped to
     ``[lower, upper]``.
 
+    Args:
+        f: Continuous scalar function.
+        x0: Starting point, in the unit of the unknown.
+        lower: Lowest allowed value of the bracket.
+        upper: Highest allowed value of the bracket.
+        max_iter: Maximum number of expansions.
+
     Returns:
         ``(a, b)`` with ``a <= b`` and a sign change (or zero) of ``f`` between them.
 
     Raises:
         BracketError: No sign change was found within ``max_iter`` expansions or the limits.
+        ValueError: On invalid arguments.
+
+    Example:
+        >>> a, b = find_bracket(lambda x: x - 5.0, 0.0)
+        >>> a <= 5.0 <= b
+        True
+
+    Reference:
+        Press et al., Numerical Recipes, 3rd ed., section 9.1 (zbrac).
     """
     x0 = float(x0)
     if not math.isfinite(x0):

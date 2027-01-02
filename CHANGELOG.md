@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.0] - 2027-01-01
+
 ### Added
 
 - `laskin.roots` with `bisect`, `brent`, `bracketing_brent`, `secant`, `newton`, `polynomial_roots` and `find_bracket`. Bracketed methods can return the bracket end on either side of the root.
@@ -47,5 +49,6 @@ First release with functional code. It replaces the empty 0.0.1 placeholder. The
 
 - The `laskin.roots` and `laskin.ode` subpackages are empty in this release.
 
-[Unreleased]: https://github.com/kactlabs/laskin/compare/v0.0.2...HEAD
+[Unreleased]: https://github.com/kactlabs/laskin/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/kactlabs/laskin/compare/v0.0.2...v0.1.0
 [0.0.2]: https://github.com/kactlabs/laskin/releases/tag/v0.0.2

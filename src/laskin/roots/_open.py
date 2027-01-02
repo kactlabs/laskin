@@ -52,7 +52,7 @@ def secant(
 
     Args:
         f: Scalar function.
-        x0: First starting point.
+        x0: First starting point, in the unit of the unknown.
         x1: Second starting point.
         xtol: Absolute tolerance on the step (plus a few ulps of the root).
         max_iter: Maximum number of iterations.
@@ -65,6 +65,13 @@ def secant(
         ConvergenceError: If the secant line is horizontal, an iterate is not finite,
             or the tolerance is not met in ``max_iter`` iterations. The best estimate
             is a :class:`RootResult`.
+
+    Example:
+        >>> round(secant(lambda x: x * x - 2.0, 1.0, 2.0).x, 9)
+        1.414213562
+
+    Reference:
+        Burden and Faires, Numerical Analysis, 10th ed., section 2.3.
     """
     xa, xb = _check(xtol, max_iter, x0, x1)
     fa = float(f(xa))
@@ -123,7 +130,7 @@ def newton(
         f: Scalar function. When ``df`` is ``None`` it is called with a
             :class:`~laskin.diff.Gradient` and must be written with operations that
             support it (arithmetic and ``numpy`` ufuncs in the rule table).
-        x0: Starting point.
+        x0: Starting point, in the unit of the unknown.
         df: Derivative of ``f``. If ``None``, it is computed with ``laskin.diff``.
         xtol: Absolute tolerance on the step (plus a few ulps of the root).
         max_iter: Maximum number of iterations.
@@ -137,6 +144,13 @@ def newton(
         ConvergenceError: If the derivative is zero or not finite, an iterate is not
             finite, or the tolerance is not met in ``max_iter`` iterations. The best
             estimate is a :class:`RootResult`.
+
+    Example:
+        >>> round(newton(lambda x: x * x - 2.0, 1.0).x, 9)
+        1.414213562
+
+    Reference:
+        Burden and Faires, Numerical Analysis, 10th ed., section 2.3.
     """
     (x,) = _check(xtol, max_iter, x0)
 
