@@ -10,6 +10,7 @@ import pytest
 from bench_ode_vs_scipy import CASES, TARGET_RATIO, Case, best_time, run_laskin, run_scipy
 
 
+@pytest.mark.req("19.6")
 @pytest.mark.parametrize("case", CASES, ids=lambda c: c.name)
 def test_ratio_reported(case: Case) -> None:
     t_l = best_time(lambda: run_laskin(case), 3)

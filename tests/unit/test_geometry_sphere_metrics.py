@@ -48,6 +48,7 @@ class TestExplicitRegions:
 
 
 class TestExactCaps:
+    @pytest.mark.req("18.5")
     def test_cap_area_10_degrees(self) -> None:
         area = SphericalRegion.cap(Z, math.radians(10.0)).area
         assert area == pytest.approx(0.0954557030567, rel=1e-12)
@@ -84,6 +85,7 @@ class TestExactCaps:
 
 
 class TestPolygons:
+    @pytest.mark.req("18.6")
     def test_triangle_with_three_right_angles(self) -> None:
         assert _triangle().area == pytest.approx(math.pi / 2.0, rel=1e-12)
 

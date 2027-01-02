@@ -38,14 +38,14 @@ class TestVariables:
         np.testing.assert_array_equal(g.deriv.reshape(4, 4), np.eye(4))
         np.testing.assert_array_equal(g.deriv[1, 0], [0.0, 0.0, 1.0, 0.0])
 
-    @pytest.mark.parametrize("order", [0, 3, -1])
+    @pytest.mark.parametrize("order", [0, -1])
     def test_bad_order(self, order: int) -> None:
         with pytest.raises(ValueError, match="order"):
             variables([1.0], order=order)
 
     def test_bad_order_type(self) -> None:
         with pytest.raises(ValueError, match="order"):
-            variables([1.0], order=1.5)  # type: ignore[arg-type]
+            variables([1.0], order=1.5)  # type: ignore[call-overload]
 
     def test_empty_rejected(self) -> None:
         with pytest.raises(ValueError, match="empty"):

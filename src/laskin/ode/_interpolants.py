@@ -24,6 +24,7 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from fractions import Fraction as Frac
+from functools import cache
 from typing import Any, Literal
 
 import numpy as np
@@ -33,7 +34,7 @@ from laskin.diff import Gradient, Hessian
 from laskin.ode._kernels import _combine
 from laskin.ode._tableaux import DP853_D, DP853_EXTRA_A, DP853_EXTRA_C
 
-__all__ = ["DenseSolution", "Segment", "constant_segment", "step_segment"]
+__all__ = ["DenseSolution", "Segment", "constant_segment", "power_segment", "step_segment"]
 
 Vec = NDArray[np.float64]
 DenseKind = Literal["hermite", "dp54", "dp853"]
@@ -161,6 +162,45 @@ def constant_segment(t: float, y: Any) -> Segment:
     y_parts = _parts_plain(y)
     coefficients = [_freeze(np.zeros((1, *p.shape))) for p in y_parts]
     return Segment(t, t, t, 0.0, [_freeze(p) for p in y_parts], coefficients)
+
+
+@cache
+def _power_to_basis(d: int) -> Vec:
+    """Inverse of the matrix that maps ``F_0..F_(d-1)`` to power coefficients of ``x^1..x^d``.
+
+    Column ``j`` holds the power-basis coefficients of ``w_j(x)``, which has degree ``j + 1``,
+    so the matrix is upper triangular.
+    """
+    mat = np.zeros((d, d))
+    w = np.array([0.0, 1.0])
+    for j in range(d):
+        if j > 0:
+            w = np.polynomial.polynomial.polymul(w, [0.0, 1.0] if j % 2 == 0 else [1.0, -1.0])
+        mat[: j + 1, j] = w[1 : j + 2]
+    inv: Vec = np.asarray(np.linalg.inv(mat), dtype=np.float64)
+    inv.flags.writeable = False
+    return inv
+
+
+def power_segment(t: float, h: float, y: Any, coefficients: Sequence[Any]) -> Segment:
+    """Segment of the polynomial ``y(x) = y0 + sum_m c_m x^(m+1)`` of one step.
+
+    Args:
+        t: Start time of the step.
+        h: Signed step size.
+        y: State at ``t``.
+        coefficients: The coefficients ``c_m`` of ``x^1, x^2, ...``, each a state-shaped array,
+            ``Gradient`` or ``Hessian``.
+    """
+    y_parts = _parts_plain(y)
+    c_parts = _stage_parts(list(coefficients), y)
+    inv = _power_to_basis(len(c_parts))
+    coef = [
+        _freeze(np.tensordot(inv, np.stack([c[i] for c in c_parts]), axes=(1, 0)))
+        for i in range(len(y_parts))
+    ]
+    lo, hi = (t, t + h) if h > 0.0 else (t + h, t)
+    return Segment(lo, hi, t, h, [_freeze(p) for p in y_parts], coef)
 
 
 def _weights(x: Vec, count: int) -> Vec:

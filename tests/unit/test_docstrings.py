@@ -22,6 +22,8 @@ PUBLIC_MODULES = [
     "laskin.stats",
     "laskin.geometry",
     "laskin.special",
+    "laskin.fft",
+    "laskin.cluster",
 ]
 REQUIRED_SECTIONS = ("Args:", "Returns:", "Raises:", "Example:", "Reference:")
 

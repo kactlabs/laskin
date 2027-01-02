@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import Any
+from typing import Any, Literal, overload
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
 from laskin.diff._gradient import Gradient
 from laskin.diff._hessian import Hessian
+from laskin.diff._taylor import Taylor
 from laskin.errors import DimensionError
 
 __all__ = ["gradient", "hessian", "jacobian", "variables"]
@@ -24,7 +25,19 @@ def _as_input(x: ArrayLike) -> Array:
     return arr
 
 
-def variables(x: ArrayLike, order: int = 1) -> Gradient | Hessian:
+@overload
+def variables(x: ArrayLike, order: Literal[1] = 1) -> Gradient: ...
+
+
+@overload
+def variables(x: ArrayLike, order: Literal[2]) -> Hessian: ...
+
+
+@overload
+def variables(x: ArrayLike, order: int) -> Gradient | Hessian | Taylor: ...
+
+
+def variables(x: ArrayLike, order: int = 1) -> Gradient | Hessian | Taylor:
     """Seed ``x`` as independent variables.
 
     Every element of ``x`` becomes one parameter. Parameters are numbered in flattened
@@ -51,9 +64,11 @@ def variables(x: ArrayLike, order: int = 1) -> Gradient | Hessian:
     Reference:
         Griewank and Walther, Evaluating Derivatives, 2nd ed., chapter 3 (forward mode).
     """
-    if isinstance(order, bool) or not isinstance(order, int) or order not in (1, 2):
-        raise ValueError(f"order must be 1 or 2, got {order!r}")
+    if isinstance(order, bool) or not isinstance(order, int) or order < 1:
+        raise ValueError(f"order must be an integer >= 1, got {order!r}")
     arr = _as_input(x)
+    if order >= 3:
+        return Taylor.variables(arr, order)
     n = arr.size
     deriv = np.eye(n).reshape((*arr.shape, n))
     if order == 1:

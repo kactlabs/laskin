@@ -12,9 +12,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from fractions import Fraction as Frac
-from typing import TypeAlias
+from functools import cache
+from math import factorial
+from typing import Literal, TypeAlias
 
 __all__ = [
+    "ADAMS_MAX_ORDER",
     "DORMAND_PRINCE_54",
     "DORMAND_PRINCE_853",
     "DP853_D",
@@ -22,6 +25,10 @@ __all__ = [
     "DP853_EXTRA_C",
     "RUNGE_KUTTA_4",
     "Tableau",
+    "adams_bashforth_weights",
+    "adams_dense_weights",
+    "adams_error_constant",
+    "adams_moulton_weights",
 ]
 
 _Row: TypeAlias = tuple[float, ...]
@@ -434,3 +441,103 @@ DP853_D: tuple[tuple[float, ...], ...] = (
         -149.72683625798564,
     ),
 )
+
+
+# --- Adams methods ------------------------------------------------------------------------
+#
+# The Adams-Bashforth and Adams-Moulton formulas of order ``p`` integrate the polynomial that
+# interpolates ``f`` at ``p`` equally spaced past points (Bashforth, nodes 0, -1, ..., -(p-1)
+# in units of the step) or at the new point and ``p - 1`` past points (Moulton, nodes 1, 0,
+# ..., -(p-2)), over one step: Hairer, Norsett and Wanner, "Solving Ordinary Differential
+# Equations I", 2nd ed., section III.1, formulas (1.5) and (1.9) with Tables 1.1 and 1.2. The
+# weights are computed here in exact rational arithmetic from that definition, so no table is
+# copied. The local error of a formula is ``C * h^(p+1) * y^(p+1)`` with
+# ``C = (1/p!) * integral over [0, 1] of prod(s - s_i) ds`` (same book, (2.3) and Theorem 2.1).
+
+ADAMS_MAX_ORDER = 12
+
+_Poly: TypeAlias = list[Frac]  # coefficients of s^0, s^1, ...
+
+
+def _poly_mul(a: _Poly, b: _Poly) -> _Poly:
+    out = [Frac(0)] * (len(a) + len(b) - 1)
+    for i, x in enumerate(a):
+        for j, y in enumerate(b):
+            out[i + j] += x * y
+    return out
+
+
+def _antiderivative(a: _Poly) -> _Poly:
+    """Antiderivative that vanishes at zero."""
+    return [Frac(0), *(c / (m + 1) for m, c in enumerate(a))]
+
+
+def _nodes(kind: Literal["bashforth", "moulton"], p: int) -> tuple[int, ...]:
+    if kind == "bashforth":
+        return tuple(-j for j in range(p))
+    return tuple(1 - j for j in range(p))
+
+
+def _lagrange(nodes: tuple[int, ...]) -> list[_Poly]:
+    """Coefficients of the Lagrange basis polynomials of the nodes."""
+    basis = []
+    for j, xj in enumerate(nodes):
+        poly: _Poly = [Frac(1)]
+        for i, xi in enumerate(nodes):
+            if i != j:
+                poly = _poly_mul(poly, [Frac(-xi, xj - xi), Frac(1, xj - xi)])
+        basis.append(poly)
+    return basis
+
+
+def _check_adams_order(p: int) -> None:
+    # One order above the public maximum is allowed: Adams-Bashforth estimates its error from
+    # the next higher formula.
+    if not 1 <= p <= ADAMS_MAX_ORDER + 1:
+        raise ValueError(f"order must be between 1 and {ADAMS_MAX_ORDER + 1}, got {p}")
+
+
+@cache
+def _weights(kind: Literal["bashforth", "moulton"], p: int) -> tuple[float, ...]:
+    _check_adams_order(p)
+    out = []
+    for poly in _lagrange(_nodes(kind, p)):
+        anti = _antiderivative(poly)
+        out.append(float(sum(anti, Frac(0))))
+    return tuple(out)
+
+
+def adams_bashforth_weights(p: int) -> tuple[float, ...]:
+    """Weights of the order-``p`` Adams-Bashforth formula on ``f_n, f_(n-1), ...``."""
+    return _weights("bashforth", p)
+
+
+def adams_moulton_weights(p: int) -> tuple[float, ...]:
+    """Weights of the order-``p`` Adams-Moulton formula on ``f_(n+1), f_n, ...``."""
+    return _weights("moulton", p)
+
+
+@cache
+def adams_error_constant(kind: Literal["bashforth", "moulton"], p: int) -> Frac:
+    """Error constant ``C`` of the order-``p`` formula (local error ``C h^(p+1) y^(p+1)``)."""
+    _check_adams_order(p)
+    poly: _Poly = [Frac(1)]
+    for x in _nodes(kind, p):
+        poly = _poly_mul(poly, [Frac(-x), Frac(1)])
+    return sum(_antiderivative(poly), Frac(0)) / factorial(p)
+
+
+@cache
+def adams_dense_weights(
+    kind: Literal["bashforth", "moulton"], p: int
+) -> tuple[tuple[float, ...], ...]:
+    """Power-basis weights of the continuous extension of an order-``p`` Adams step.
+
+    Entry ``[m - 1][j]`` multiplies ``h * f_j`` in the coefficient of ``x^m``, ``m = 1..p``,
+    where ``f_j`` is the derivative at node ``j`` of the formula (for Moulton the new point
+    first) and ``x`` is the fraction of the step. It is the integral from 0 to ``x`` of the
+    Lagrange basis polynomials of the nodes, so at ``x = 1`` it reproduces the formula.
+    """
+    _check_adams_order(p)
+    antis = [_antiderivative(b) for b in _lagrange(_nodes(kind, p))]
+    return tuple(tuple(float(a[m]) for a in antis) for m in range(1, p + 1))

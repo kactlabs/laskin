@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0] - 2027-01-02
+### Added
+
+- `laskin.cluster`: `kmeans` (k-means++ seeding), `fuzzy_kmeans`, `dbscan` and `distance_matrix`. Seeded by an explicit `numpy.random.Generator`. DBSCAN labels noise `-1` and accepts built-in or custom distances. A cluster count above the number of points raises `ValueError`.
+- `laskin.fft`: `fft`, `ifft`, `rfft`, `irfft`, `dct`, `idct`, `dst` and `idst` wrapping `scipy.fft`, plus an own fast Walsh-Hadamard transform `hadamard` and `ihadamard`. All take `norm` (`"backward"`, `"ortho"` or `"forward"`) and a transform followed by its inverse with the same `norm` recovers the input. FFT, DCT and DST accept any length, and the Hadamard transform raises `DimensionError` unless the length is a power of two.
+
+- `laskin.ode.GraggBulirschStoer`: adaptive extrapolation of the modified midpoint rule (Hairer, Norsett and Wanner, "Solving ODEs I", section II.9) with order and step selection, up to `max_rows` rows (order `2 * max_rows`). Dense output is a quintic Hermite polynomial through the start, the extrapolated middle and the end of each step, and steps are also limited by its accuracy when dense output or events are used.
+- `laskin.ode.AdamsBashforth` and `laskin.ode.AdamsMoulton` (predictor-corrector, PECE) of order 1 to 12 (default 6), with coefficients computed exactly from their definition (same book, sections III.1 and III.2). They start, and restart after a state or derivative reset, with Dormand-Prince 8(5,3) steps, and re-sample the history by interpolation when the step changes.
+- The new methods have the interface of `DormandPrince853`: forward and backward integration, scalar or per-component tolerances, `first_step`, `min_step`, `max_step`, `StepSizeError`, retries after non-finite steps, events with all four actions, `DenseSolution`, and `Gradient` and `Hessian` states with step control from values only by default. Events with a `Hessian` state raise `NotImplementedError`.
+- `variables` has overloads, so `variables(x)` is typed as `Gradient` and `variables(x, 2)` as `Hessian`.
+- `laskin.diff.Taylor`: Taylor coefficients of all monomials up to a chosen total order, in several variables. It supports the operations of `Gradient` and `Hessian` (arithmetic, powers, `sqrt`, `exp`, `log`, trigonometric, inverse trigonometric, hyperbolic, `arctan2`, `absolute`, `dot`, `cross`, `norm`, `concat`, `@`) and NumPy ufuncs. `Taylor.variables(x, order)` seeds any order, and `variables(x, order=3)` or higher returns a `Taylor`. `coefficient(alpha)`, `derivative(alpha)`, `deriv` and `second` read the results. Combining different variable counts or orders raises `DimensionError`, and mixing with `Gradient` or `Hessian` raises `TypeError`.
+- Hipparchus 5.0 reference data for the v0.4 features (`fft.json`, `taylor.json`, `ode_multistep.json`, `cluster.json`), written by the new `tests/reference/generator/TransformReferenceGenerator.java` and checked by `tests/reference/test_hipparchus_v04.py`.
+- `benchmarks/bench_kernels.py` and `benchmarks/test_bench_kernels.py` time the FFT, DCT, Hadamard, k-means, DBSCAN, Gragg-Bulirsch-Stoer, Adams and Taylor kernels. They report only and never fail on speed.
+### Changed
+- `tests/reference/generator/run.sh` also downloads the Hipparchus `clustering` and `fft` jars and runs the v0.4 generator.
+### Known differences
+- Hipparchus transforms powers of two only, and its DCT-I and DST-I carry a factor 1/2 relative to Laskin. Clustering is compared as a partition of well separated data because the random seeding differs. Adams and Gragg-Bulirsch-Stoer results are compared to solver accuracy, not to rounding.
+
+
 ## [0.3.0] - 2027-01-02
 
 ### Added
@@ -111,7 +130,8 @@ First release with functional code. It replaces the empty 0.0.1 placeholder. The
 
 - The `laskin.roots` and `laskin.ode` subpackages are empty in this release.
 
-[Unreleased]: https://github.com/kactlabs/laskin/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/kactlabs/laskin/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/kactlabs/laskin/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/kactlabs/laskin/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/kactlabs/laskin/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/kactlabs/laskin/compare/v0.0.2...v0.1.0

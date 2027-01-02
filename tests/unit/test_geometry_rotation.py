@@ -20,6 +20,7 @@ def _angle_between(a: Rotation, b: Rotation) -> float:
 
 
 class TestConvention:
+    @pytest.mark.req("11.1")
     def test_scalar_first(self) -> None:
         r = Rotation([1.0, 0.0, 0.0, 0.0])
         np.testing.assert_allclose(r.apply([1.0, 2.0, 3.0]), [1.0, 2.0, 3.0])
@@ -28,6 +29,7 @@ class TestConvention:
         r = Rotation([-2.0, 0.0, 0.0, 0.0])
         np.testing.assert_allclose(r.quaternion, [1.0, 0.0, 0.0, 0.0])
 
+    @pytest.mark.req("11.1")
     def test_active_right_handed_quarter_turn_about_z(self) -> None:
         r = Rotation.from_axis_angle([0.0, 0.0, 1.0], np.pi / 2)
         np.testing.assert_allclose(r.apply([1.0, 0.0, 0.0]), [0.0, 1.0, 0.0], atol=TOL)
@@ -53,6 +55,7 @@ class TestConvention:
         for r in _random_rotations(5):
             assert r.then(r.inverse()).angle < TOL
 
+    @pytest.mark.req("11.1")
     def test_euler_is_intrinsic_z_y_x(self) -> None:
         yaw, pitch, roll = 0.3, -0.4, 0.5
         r = Rotation.from_euler(yaw, pitch, roll)

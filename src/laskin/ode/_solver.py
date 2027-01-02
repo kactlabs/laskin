@@ -10,7 +10,7 @@ from __future__ import annotations
 import math
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
-from typing import Any, Final, Literal
+from typing import Any, Final, Literal, Protocol
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
@@ -157,6 +157,102 @@ def _tolerance_for(name: str, arr: Vec, shape: tuple[int, ...]) -> Vec:
     return arr
 
 
+@dataclass(slots=True)
+class _Trial:
+    """One attempted step, as returned by a stepper.
+
+    Attributes:
+        y_new: State at the end of the step.
+        f_new: Derivative at the end of the step, or ``None`` if it was not computed.
+        finite: False if a value needed for the step was not finite (the step is halved).
+        err: Error norm (1 is the tolerance), or ``None`` for a fixed-step method.
+        exponent: The error behaves like ``h ** (1 / exponent)``; it sets the step update.
+        segment: Builds the dense segment of the step from the derivative at its end.
+        max_factor: Largest growth of the step after this one.
+        hold: After an acceptance, a step factor below this keeps the step as it is.
+        proposal: Size of the next step (after an acceptance) or of the retry (after a
+            rejection), when the stepper chooses it itself. ``None`` uses the standard
+            controller with ``exponent``.
+    """
+
+    y_new: Any
+    f_new: Any
+    finite: bool
+    err: float | None
+    exponent: float
+    segment: Callable[[Any], Segment]
+    max_factor: float = _MAX_FACTOR
+    hold: float = 0.0
+    proposal: float | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class _Context:
+    """What a stepper needs from the run: the wrapped right-hand side and the tolerances."""
+
+    f: Callable[[float, Any], Any]
+    shape: tuple[int, ...]
+    rtol: Vec
+    atol: Vec
+    deriv: bool
+    need_dense: bool
+    error_norm: Callable[[Vec, Vec | None, Vec], float]
+
+
+class _Stepper(Protocol):
+    """Advances the state by one attempted step. One instance serves one run."""
+
+    def trial(self, t: float, y: Any, h: float, f0: Any) -> _Trial: ...
+
+    def accept(self, t_new: float, trial: _Trial, f_new: Any) -> float | None:
+        """Record an accepted step. Returns a bound on the next step, or ``None``."""
+        ...
+
+    def restart(self) -> None:
+        """Forget the history after an event restarts the run."""
+        ...
+
+
+class _RKStepper:
+    """One explicit Runge-Kutta step, with its embedded error estimate."""
+
+    def __init__(
+        self, ctx: _Context, tab: Tableau, kind: DenseKind, fixed: bool, exponent: float
+    ) -> None:
+        self._ctx = ctx
+        self._arrays = tab.arrays()
+        self._kind = kind
+        self._fixed = fixed
+        self._exponent = exponent
+
+    def trial(self, t: float, y: Any, h: float, f0: Any) -> _Trial:
+        ctx = self._ctx
+        f = ctx.f
+        # Overflow or inf - inf inside a rejected step is handled by the finiteness check.
+        with np.errstate(over="ignore", invalid="ignore"):
+            out = rk_step(f, t, y, h, f0, *self._arrays)
+        finite = all(
+            _all_finite(a, ctx.deriv)
+            for a in (out.y_new, out.f_new, out.err, out.err3)
+            if a is not None
+        )
+        err: float | None = None
+        if finite and not self._fixed:
+            assert out.err is not None
+            err = ctx.error_norm(*_error_inputs(y, out, ctx.rtol, ctx.atol, ctx.deriv))
+
+        def segment(f_new: Any) -> Segment:
+            return step_segment(self._kind, f, t, h, y, out.y_new, out.k, f_new)
+
+        return _Trial(out.y_new, out.f_new, finite, err, self._exponent, segment)
+
+    def accept(self, t_new: float, trial: _Trial, f_new: Any) -> float | None:
+        return None
+
+    def restart(self) -> None:
+        return None
+
+
 class _ExplicitRK:
     """Common machinery for the explicit Runge-Kutta solvers."""
 
@@ -279,6 +375,20 @@ class _ExplicitRK:
     def _fixed_step(self) -> float | None:
         return None
 
+    @property
+    def _start_order(self) -> int:
+        """Order used by the automatic choice of the first step."""
+        return self._tableau.error_order
+
+    def _make_stepper(self, ctx: _Context) -> _Stepper:
+        return _RKStepper(
+            ctx,
+            self._tableau,
+            self._dense_kind,
+            self._fixed_step is not None,
+            self._error_exponent,
+        )
+
     def _error_norm(self, out_err: Vec, out_err3: Vec | None, scale: Vec) -> float:
         """Error norm of flat arrays (the components are already concatenated)."""
         q = out_err / scale
@@ -306,7 +416,6 @@ class _ExplicitRK:
     ) -> ODEResult:
         shape = _val(y_start).shape
         deriv = self.derivative_error_control
-        tab = self._tableau
         fixed = self._fixed_step
         n_eval = 0
 
@@ -348,6 +457,9 @@ class _ExplicitRK:
             h_abs = min(h_abs, self.max_step)
 
         detector = EventDetector(events, t, _val(y)) if events else None
+        stepper = self._make_stepper(
+            _Context(f, shape, rtol, atol, deriv, dense or detector is not None, self._error_norm)
+        )
         records: list[EventRecord] = []
         segments: list[Segment] = []
         stopped = False
@@ -374,56 +486,57 @@ class _ExplicitRK:
             t_new = t1 if final else t + h
             if f0 is None:
                 f0 = f(t, y)
-            # Overflow or inf - inf inside a rejected step is handled by the finiteness check.
-            with np.errstate(over="ignore", invalid="ignore"):
-                out = rk_step(f, t, y, h, f0, *tab.arrays())
-
-            finite = all(
-                _all_finite(a, deriv)
-                for a in (out.y_new, out.f_new, out.err, out.err3)
-                if a is not None
-            )
-            if not finite:
+            trial = stepper.trial(t, y, h, f0)
+            if not trial.finite:
                 n_rejected += 1
                 h_abs = used / 2.0
                 continue
 
             if fixed is None:
-                assert out.err is not None
-                err = self._error_norm(*_error_inputs(y, out, rtol, atol, deriv))
+                err = trial.err
+                assert err is not None
                 if not math.isfinite(err):
                     n_rejected += 1
                     h_abs = used / 2.0
                     continue
                 if err > 1.0:
                     n_rejected += 1
-                    h_abs = used * max(_MIN_FACTOR, _SAFETY * err**-self._error_exponent)
+                    if trial.proposal is not None:
+                        h_abs = trial.proposal
+                    else:
+                        h_abs = used * max(_MIN_FACTOR, _SAFETY * err**-trial.exponent)
                     continue
                 factor = (
-                    _MAX_FACTOR
+                    trial.max_factor
                     if err == 0.0
-                    else min(_MAX_FACTOR, _SAFETY * err**-self._error_exponent)
+                    else min(trial.max_factor, _SAFETY * err**-trial.exponent)
                 )
-                h_abs = min(used * factor, self.max_step)
+                if factor < trial.hold:
+                    factor = 1.0
+                proposed = used * factor if trial.proposal is None else trial.proposal
+                h_abs = min(proposed, self.max_step)
             else:
                 h_abs = fixed
 
-            f_new = out.f_new
+            f_new = trial.f_new
             cut: _Cut | None = None
             if dense or detector is not None:
                 if f_new is None:
-                    f_new = f(t_new, out.y_new)
-                segment = step_segment(self._dense_kind, f, t, h, y, out.y_new, out.k, f_new)
+                    f_new = f(t_new, trial.y_new)
+                segment = trial.segment(f_new)
                 if detector is not None:
-                    found, cut = _step_events(detector, segment, t, t_new, y, out.y_new, shape, f)
+                    found, cut = _step_events(detector, segment, t, t_new, y, trial.y_new, shape, f)
                     records.extend(found)
                     if cut is not None:
                         segment = _shorten(segment, cut.t)
                 if dense and segment.t_lo < segment.t_hi:
                     segments.append(segment)
+            limit = stepper.accept(t_new, trial, f_new)
+            if limit is not None:
+                h_abs = min(h_abs, limit)
             n_steps += 1
             if cut is None:
-                t, y = t_new, out.y_new
+                t, y = t_new, trial.y_new
                 f0 = f_new
                 continue
             t, y = cut.t, _readonly(cut.y)
@@ -433,6 +546,7 @@ class _ExplicitRK:
                 break
             assert detector is not None
             detector.restart(t, _val(y), [cut.crossing])
+            stepper.restart()
             f0 = None
 
         if dense and not segments:
@@ -473,7 +587,7 @@ class _ExplicitRK:
         if d1 <= 1e-15 and d2 <= 1e-15:
             h1 = max(1e-6, h0 * 1e-3)
         else:
-            h1 = (0.01 / max(d1, d2)) ** (1.0 / (self._tableau.error_order + 1))
+            h1 = (0.01 / max(d1, d2)) ** (1.0 / (self._start_order + 1))
         return min(100.0 * h0, h1, interval)
 
 

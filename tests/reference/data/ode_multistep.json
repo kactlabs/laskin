@@ -1,0 +1,13 @@
+{
+  "hipparchus_version": "5.0",
+  "algorithm": "GraggBulirschStoerIntegrator, AdamsBashforthIntegrator, AdamsMoultonIntegrator",
+  "settings": {"mu_m3_s2": 3.986004418e14, "kepler": "perigee start, a = 7e6 m, e = 0.1", "adaptive": "Hipparchus constructor (minStep, maxStep, absTol, relTol)"},
+  "tolerance": {"note": "see the tolerance of each case"},
+  "differences": ["Step and order selection differ between Hipparchus and Laskin, so final states agree to the solver accuracy, not to rounding. Case tolerances reflect that.", "Hipparchus AdamsMoulton with n steps has order n + 1. The cases use order 6 for both libraries.", "Hipparchus and Laskin start the Adams methods with different one-step methods."],
+  "cases": [
+    {"label": "oscillator, GBS rtol 1e-12 atol 1e-12", "method": "gbs", "t0": 0.0, "t1": 10.0, "y0": [1.0, 0.0], "y1": [-0.8390715290756832, 0.5440211108865795], "tolerance": {"abs": [1.0E-7, 1.0E-7]}},
+    {"label": "oscillator, Adams-Bashforth 6 steps rtol 1e-11 atol 1e-11", "method": "adams_bashforth_6", "t0": 0.0, "t1": 10.0, "y0": [1.0, 0.0], "y1": [-0.8390715275598819, 0.544021113680805], "tolerance": {"abs": [1.0E-7, 1.0E-7]}},
+    {"label": "oscillator, Adams-Moulton 5 steps (order 6) rtol 1e-11 atol 1e-11", "method": "adams_moulton_6", "t0": 0.0, "t1": 10.0, "y0": [1.0, 0.0], "y1": [-0.839071528706424, 0.5440211107190854], "tolerance": {"abs": [1.0E-7, 1.0E-7]}},
+    {"label": "Kepler a=7000 km e=0.1, 5 orbits, GBS", "method": "gbs", "t0": 0.0, "t1": 29142.583188430075, "y0": [6300000.0, 0.0, 0.0, 0.0, 8342.475803771202, 0.0], "y1": [6300000.000000103, -7.388419521283714E-10, 0.0, -7.780174812884295E-10, 8342.475803771044, 0.0], "tolerance": {"abs": [1e-2, 1e-2, 1e-2, 1e-5, 1e-5, 1e-5]}}
+  ]
+}

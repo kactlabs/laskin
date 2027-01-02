@@ -2,7 +2,7 @@
 
 Flight-dynamics numerics for Python: derivatives, linear algebra, root finding, ODE solving, least squares, Kalman filters, statistics, optimization, geometry on the sphere, interpolation, quadrature and special functions, built on NumPy and SciPy.
 
-Status: early development. Version 0.3.0 adds geometry (rotations and regions on the sphere), interpolation, quadrature and special functions to the 0.1.0 flight core and the 0.2.0 orbit-determination tools. The API may change between releases. Requires Python 3.11 or newer.
+Status: early development. Version 0.4.0 adds FFT and related transforms, clustering, arbitrary-order Taylor derivatives and the Gragg-Bulirsch-Stoer and Adams ODE methods to the 0.1.0 flight core, the 0.2.0 orbit-determination tools and the 0.3.0 geometry, interpolation, quadrature and special functions. The API may change between releases. Requires Python 3.11 or newer.
 
 ## Install
 
@@ -10,12 +10,12 @@ Status: early development. Version 0.3.0 adds geometry (rotations and regions on
 pip install laskin
 ```
 
-## What is in 0.3.0
+## What is in 0.4.0
 
-- `laskin.diff`: `Gradient` and `Hessian` types that carry exact first and second derivatives through your own functions, plus `gradient`, `hessian`, `jacobian` and `variables`.
+- `laskin.diff`: `Gradient`, `Hessian` and `Taylor` types that carry exact first, second and arbitrary-order derivatives through your own functions, plus `gradient`, `hessian`, `jacobian` and `variables`.
 - `laskin.linalg`: `lu`, `qr`, `cholesky`, `svd`, `eigh`, `eig`, `schur`, `cond`, `expm`, `is_psd`, and `solve`, `inv` and `det`. The last three also accept `Gradient` and `Hessian` input.
 - `laskin.roots`: `bisect`, `brent`, `bracketing_brent`, `secant`, `newton`, `polynomial_roots` and `find_bracket`.
-- `laskin.ode`: `RungeKutta4`, `DormandPrince54` and `DormandPrince853` with dense output, events and derivatives through events.
+- `laskin.ode`: `RungeKutta4`, `DormandPrince54`, `DormandPrince853`, `GraggBulirschStoer` (extrapolation) and the multistep `AdamsBashforth` and `AdamsMoulton` (predictor-corrector), all with dense output, events and derivatives through events. The Adams methods control the local error per step, and they take many more steps than DP8(5,3), so their global error is a larger multiple of the tolerance.
 - `laskin.fit`: `linear_least_squares` (pivoted QR, weights, prior, covariance, rank check), `least_squares` (Levenberg-Marquardt or Gauss-Newton, with automatic Jacobians), `polynomial_fit` and `harmonic_fit`.
 - `laskin.filter`: `LinearKalmanFilter`, `ExtendedKalmanFilter` and `UnscentedKalmanFilter` with process noise, innovation gating and innovation outputs, plus Rauch-Tung-Striebel smoothing with `smooth`. The EKF computes Jacobians automatically, also through a `laskin.ode` propagation.
 - `laskin.stats`: common distributions, descriptive and streaming statistics, covariance, correlation, linear regression, t, chi-squared, F, Kolmogorov-Smirnov and Wilcoxon tests, correlated Gaussian vectors and Gauss-Markov processes. Random draws take a `numpy.random.Generator`, so a seed gives a repeatable sequence.
@@ -24,6 +24,8 @@ pip install laskin
 - `laskin.interpolate`: linear, cubic spline, Akima, Lagrange, Hermite with any number of derivatives, bilinear, bicubic and trilinear interpolators. Points outside the data raise `ValueError` unless `extrapolate=True`.
 - `laskin.integrate`: trapezoid, Simpson, Romberg, Gauss-Legendre, adaptive Gauss-Kronrod and Lebedev rules on the sphere, each returning a value and an error estimate.
 - `laskin.special`: gamma, beta, error functions, Bessel functions, Legendre and fully normalized associated Legendre functions (stable to degree and order 360), Jacobi elliptic functions, and Legendre and Carlson elliptic integrals. Elliptic functions take the parameter `m = k**2`. Gamma, the error functions and the associated Legendre functions accept `Gradient` and `Hessian`.
+- `laskin.fft`: complex and real FFT with inverses, DCT and DST (types 1 to 4) wrapping `scipy.fft`, and an own fast Hadamard transform. Each takes `norm="backward" | "ortho" | "forward"`. FFT accepts any length, and the Hadamard transform raises `DimensionError` unless the length is a power of two.
+- `laskin.cluster`: k-means with k-means++ seeding, fuzzy k-means and DBSCAN on NumPy, with `scipy.spatial` for neighbour searches and distances. `kmeans` and `fuzzy_kmeans` take a `numpy.random.Generator`, so a seed gives the same clusters. `dbscan` labels noise `-1` and is the only function that takes a custom distance callable. Asking for more clusters than points raises `ValueError`.
 - `laskin.errors`: `LaskinError` and its subclasses. Failures raise these errors, and results are never silently NaN.
 
 ## Quick start
@@ -135,7 +137,7 @@ Run the checks with `pytest`, `ruff check .` and `mypy`.
 `tests/reference/data/*.json` holds results computed with Hipparchus 5.0: linear algebra, derivatives,
 root finding, ODEs and events (v0.1), least squares and curve fitting, Kalman filters and
 smoother, statistics and optimization (v0.2), and rotations, spherical regions, interpolation,
-quadrature and special functions (v0.3). Each file records the Hipparchus version, algorithm,
+quadrature and special functions (v0.3), and FFT and related transforms, Taylor derivatives, the Gragg-Bulirsch-Stoer and Adams methods and clustering (v0.4). Each file records the Hipparchus version, algorithm,
 settings, tolerance and explained differences. The tests in `tests/reference/` skip when a file is
 absent, and the normal test suite does not need Java. To regenerate the data, run
 `tests/reference/generator/run.sh` (Java 16 or newer; it downloads the Hipparchus jars on first use).
@@ -151,6 +153,12 @@ mpmath give 1.17142), so `ellipk` is compared for `0 <= m < 1` only. Akima end s
 SciPy and Hipparchus, so Akima is compared on interior intervals only. The cubic spline (natural in
 Hipparchus, not-a-knot in Laskin) and the bicubic interpolator (finite-difference derivatives in
 Hipparchus) are not compared.
+Known differences in the v0.4 data, each recorded in the JSON file: Hipparchus transforms only
+powers of two (DCT-I: 2^k + 1), so only those lengths are compared, and its DCT-I and DST-I carry a
+factor 1/2 relative to Laskin. The Adams and Gragg-Bulirsch-Stoer methods pick steps and orders
+differently, so final states agree to solver accuracy (case tolerances are in `ode_multistep.json`).
+Hipparchus clustering seeds randomly, so k-means, fuzzy k-means and DBSCAN are compared as
+partitions of well separated data, not label by label.
 
 ## Changelog
 
@@ -162,4 +170,4 @@ Apache-2.0. See `LICENSE` and `NOTICE`.
 
 ## Benchmarks
 
-`python benchmarks/bench_ode_vs_scipy.py` compares plain-input `DormandPrince853` with SciPy `DOP853` at equal tolerances (add `--profile` for a cProfile listing). `pytest benchmarks -s` reports the same ratios. Neither fails on speed, because timings on shared machines are noisy.
+`python benchmarks/bench_ode_vs_scipy.py` compares plain-input `DormandPrince853` with SciPy `DOP853` at equal tolerances (add `--profile` for a cProfile listing). `pytest benchmarks -s` reports the same ratios. Neither fails on speed, because timings on shared machines are noisy. `python benchmarks/bench_kernels.py` times the v0.4 kernels (FFT, DCT, Hadamard, k-means, fuzzy k-means, DBSCAN, Gragg-Bulirsch-Stoer, Adams, Taylor) and shows the ratio to SciPy or `DormandPrince853` where one exists; run it with `PYTHONPATH=src` if the package is not installed.

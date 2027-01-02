@@ -27,7 +27,7 @@ from typing import Any
 import numpy as np
 from numpy.typing import ArrayLike
 
-from laskin.diff import Gradient, Hessian
+from laskin.diff import Gradient, Hessian, Taylor
 from laskin.errors import DimensionError
 
 __all__ = [
@@ -58,7 +58,7 @@ __all__ = [
 ]
 
 #: Derivative types that the operations in this module accept.
-DERIVATIVE_TYPES: tuple[type, ...] = (Gradient, Hessian)
+DERIVATIVE_TYPES: tuple[type, ...] = (Gradient, Hessian, Taylor)
 
 
 def _is_derivative(x: Any) -> bool:
@@ -104,7 +104,7 @@ Args:
     x: Scalar or array of any shape, plain or derivative type. {unit}
 
 Returns:
-    Result with the shape and kind (plain, ``Gradient`` or ``Hessian``) of ``x``.
+    Result with the shape and kind (plain, ``Gradient``, ``Hessian`` or ``Taylor``) of ``x``.
 
 Raises:
     Nothing is raised. Input outside the domain gives NaN or inf with a NumPy
